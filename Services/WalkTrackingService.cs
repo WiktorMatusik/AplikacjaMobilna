@@ -218,6 +218,16 @@ public static class WalkTrackingService
                 }
             }
 
+            // Zapis i wysyłka bieżącej lokalizacji seniora dla opiekuna
+            LocalDatabaseService.SaveLocalLiveLocation(
+                FirebaseAuthService.CurrentUserKey,
+                currentLocation.Latitude,
+                currentLocation.Longitude);
+
+            _ = FirebaseAuthService.PublishSeniorLocationAsync(
+                currentLocation.Latitude,
+                currentLocation.Longitude);
+
             LocationUpdated?.Invoke(currentLocation.Latitude, currentLocation.Longitude, addedPoint);
         }
         catch { }
@@ -231,6 +241,12 @@ public static class WalkTrackingService
             _unsavedSeconds = 0;
             string currentUser = LocalDatabaseService.CurrentUsername ?? "admin";
             await _dbService.AddWalkDurationAsync(currentUser, toSave);
+
+            // Wysyłka łącznego czasu i dystansu spacerów seniora do chmury
+            var summary = await LocalDatabaseService.GetTotalWalkSummaryForUserAsync(currentUser);
+            _ = FirebaseAuthService.PublishSeniorWalkSummaryAsync(
+                summary.TotalDistanceKm,
+                summary.TotalDurationSeconds);
         }
     }
 

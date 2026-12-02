@@ -31,7 +31,10 @@ public partial class CompassPageViewModel : ObservableObject
     public async Task LoadUserHomeAsync()
     {
         string currentUser = LocalDatabaseService.CurrentUsername ?? "admin";
-        _homeLocation = await _dbService.GetUserHomeLocationAsync(currentUser);
+        var savedHome = await LocalDatabaseService.GetUserHomeLocationAsync(currentUser);
+        _homeLocation = savedHome.HasValue
+            ? new Location(savedHome.Value.Latitude, savedHome.Value.Longitude)
+            : null;
 
         if (_homeLocation == null)
         {

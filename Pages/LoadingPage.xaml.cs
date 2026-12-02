@@ -17,7 +17,11 @@ public partial class LoadingPage : ContentPage
 
         if (!string.IsNullOrEmpty(LocalDatabaseService.CurrentUsername))
         {
-            await Shell.Current.GoToAsync($"///{nameof(MainPage)}");
+            string target = string.Equals(FirebaseAuthService.CurrentRole, "Opiekun", StringComparison.OrdinalIgnoreCase)
+                ? $"///{nameof(CaregiverPage)}"
+                : $"///{nameof(MainPage)}";
+
+            await Shell.Current.GoToAsync(target);
         }
         else
         {

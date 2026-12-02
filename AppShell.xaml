@@ -25,4 +25,9 @@
         ContentTemplate="{DataTemplate local:MainPage}"
         Route="MainPage" />
 
+    <ShellContent
+        Title="Panel opiekuna"
+        ContentTemplate="{DataTemplate local:CaregiverPage}"
+        Route="CaregiverPage" />
+
 </Shell>

@@ -29,7 +29,8 @@
                     <Entry x:Name="PasswordEntry" Placeholder="Hasło" IsPassword="True" TextColor="#0F172A" PlaceholderColor="#94A3B8" ClearButtonVisibility="WhileEditing" />
                 </Border>
 
-                <Button Text="ZALOGUJ SIĘ" 
+                <Button x:Name="LoginButton"
+                        Text="ZALOGUJ SIĘ" 
                         Clicked="OnLoginClicked" 
                         BackgroundColor="#0F766E" 
                         TextColor="White" 

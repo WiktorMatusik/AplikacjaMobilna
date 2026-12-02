@@ -1,173 +1,307 @@
-﻿using SQLite;
-using AplikacjaMobilna.Models;
+﻿using AplikacjaMobilna.Models;
+using SQLite;
 
 namespace AplikacjaMobilna.Services;
 
 public class LocalDatabaseService
 {
-    private SQLiteAsyncConnection? _database;
-    private const string SessionUserKey = "LoggedInUsername";
+    private const string DbName = "AplikacjaSeniora.db3";
+    private const string CurrentUserKey = "CurrentUsername";
+    private static SQLiteAsyncConnection? _database;
 
-    public static string? CurrentUsername
+    public static string CurrentUsername
     {
-        get
-        {
-            string saved = Preferences.Default.Get(SessionUserKey, string.Empty);
-            return string.IsNullOrEmpty(saved) ? null : saved;
-        }
-        set
-        {
-            if (string.IsNullOrEmpty(value))
-                Preferences.Default.Remove(SessionUserKey);
-            else
-                Preferences.Default.Set(SessionUserKey, value);
-        }
+        get => Preferences.Default.Get(CurrentUserKey, string.Empty);
+        set => Preferences.Default.Set(CurrentUserKey, value ?? string.Empty);
     }
 
-    private async Task InitAsync()
+    private static async Task InitAsync()
     {
         if (_database != null)
             return;
 
-        var dbPath = Path.Combine(FileSystem.AppDataDirectory, "AplikacjaSeniora.db3");
+        string dbPath = Path.Combine(FileSystem.AppDataDirectory, DbName);
         _database = new SQLiteAsyncConnection(dbPath);
-
         await _database.CreateTableAsync<User>();
         await _database.CreateTableAsync<WalkEntry>();
+        await _database.CreateTableAsync<CaregiverSeniorLink>();
     }
 
-    public async Task EnsureLocalUserProfileAsync(string username, string role)
+    public async Task<bool> RegisterUserAsync(string username, string password, string role = "Senior")
     {
         await InitAsync();
+        string cleanUser = username.Trim();
 
-        var existingUser = await _database!.Table<User>()
-            .Where(u => u.Username == username)
+        var existing = await _database!.Table<User>()
+            .Where(u => u.Username == cleanUser)
             .FirstOrDefaultAsync();
 
-        if (existingUser == null)
+        if (existing != null)
+            return false;
+
+        await _database.InsertAsync(new User
+        {
+            Username = cleanUser,
+            Password = password,
+            Role = string.IsNullOrWhiteSpace(role) ? "Senior" : role
+        });
+
+        return true;
+    }
+
+    public async Task<User?> LoginUserAsync(string username, string password)
+    {
+        await InitAsync();
+        string cleanUser = username.Trim();
+
+        return await _database!.Table<User>()
+            .Where(u => u.Username == cleanUser && u.Password == password)
+            .FirstOrDefaultAsync();
+    }
+
+    public static async Task EnsureLocalUserProfileAsync(string username, string role = "Senior")
+    {
+        await InitAsync();
+        string cleanUser = string.IsNullOrWhiteSpace(username) ? "admin" : username.Trim();
+
+        var existing = await _database!.Table<User>()
+            .Where(u => u.Username == cleanUser)
+            .FirstOrDefaultAsync();
+
+        if (existing == null)
         {
             await _database.InsertAsync(new User
             {
-                Username = username,
-                Role = role
+                Username = cleanUser,
+                Password = string.Empty,
+                Role = string.IsNullOrWhiteSpace(role) ? "Senior" : role
             });
         }
-        else if (existingUser.Role != role)
+        else if (!string.IsNullOrWhiteSpace(role) && existing.Role != role)
         {
-            existingUser.Role = role;
-            await _database.UpdateAsync(existingUser);
+            existing.Role = role;
+            await _database.UpdateAsync(existing);
         }
     }
 
-    public async Task SaveUserHomeLocationAsync(string username, double latitude, double longitude)
+    public static async Task<(double Latitude, double Longitude)?> GetUserHomeLocationAsync(string username)
     {
         await InitAsync();
+        string cleanUser = string.IsNullOrWhiteSpace(username) ? "admin" : username.Trim();
 
         var user = await _database!.Table<User>()
-            .Where(u => u.Username == username)
+            .Where(u => u.Username == cleanUser)
             .FirstOrDefaultAsync();
 
-        if (user != null)
+        if (user?.HomeLatitude != null && user.HomeLongitude != null)
         {
-            user.HomeLatitude = latitude;
-            user.HomeLongitude = longitude;
-            await _database.UpdateAsync(user);
-        }
-        else
-        {
-            await _database.InsertAsync(new User
-            {
-                Username = username,
-                Role = username == "admin" ? "Opiekun" : "Senior",
-                HomeLatitude = latitude,
-                HomeLongitude = longitude
-            });
-        }
-    }
-
-    public async Task<Location?> GetUserHomeLocationAsync(string username)
-    {
-        await InitAsync();
-
-        var user = await _database!.Table<User>()
-            .Where(u => u.Username == username)
-            .FirstOrDefaultAsync();
-
-        if (user?.HomeLatitude != null && user?.HomeLongitude != null)
-        {
-            return new Location(user.HomeLatitude.Value, user.HomeLongitude.Value);
+            return (user.HomeLatitude.Value, user.HomeLongitude.Value);
         }
 
         return null;
     }
 
-    // --- METODY DO STATYSTYK SPACERÓW (DYSTANS I CZAS) ---
+    public static async Task SaveUserHomeLocationAsync(string username, double latitude, double longitude)
+    {
+        await InitAsync();
+        string cleanUser = string.IsNullOrWhiteSpace(username) ? "admin" : username.Trim();
+
+        var user = await _database!.Table<User>()
+            .Where(u => u.Username == cleanUser)
+            .FirstOrDefaultAsync();
+
+        if (user == null)
+        {
+            await _database.InsertAsync(new User
+            {
+                Username = cleanUser,
+                Password = string.Empty,
+                Role = "Senior",
+                HomeLatitude = latitude,
+                HomeLongitude = longitude
+            });
+        }
+        else
+        {
+            user.HomeLatitude = latitude;
+            user.HomeLongitude = longitude;
+            await _database.UpdateAsync(user);
+        }
+    }
 
     public async Task AddWalkSegmentAsync(string username, double distanceKm)
     {
-        if (distanceKm <= 0 || double.IsNaN(distanceKm))
+        if (distanceKm <= 0)
             return;
 
         await InitAsync();
+        string cleanUser = string.IsNullOrWhiteSpace(username) ? "admin" : username.Trim();
+        DateTime today = DateTime.Today;
 
-        await _database!.InsertAsync(new WalkEntry
+        var entry = await _database!.Table<WalkEntry>()
+            .Where(e => e.Username == cleanUser && e.Date == today)
+            .FirstOrDefaultAsync();
+
+        if (entry == null)
         {
-            Username = username,
-            Date = DateTime.Now,
-            DistanceKm = distanceKm,
-            DurationSeconds = 0
-        });
+            await _database.InsertAsync(new WalkEntry
+            {
+                Username = cleanUser,
+                Date = today,
+                DistanceKm = distanceKm,
+                DurationSeconds = 0
+            });
+        }
+        else
+        {
+            entry.DistanceKm += distanceKm;
+            await _database.UpdateAsync(entry);
+        }
     }
 
-    public async Task AddWalkDurationAsync(string username, int seconds)
+    public async Task AddWalkDurationAsync(string username, int durationSeconds)
     {
-        if (seconds <= 0)
+        if (durationSeconds <= 0)
             return;
 
         await InitAsync();
+        string cleanUser = string.IsNullOrWhiteSpace(username) ? "admin" : username.Trim();
+        DateTime today = DateTime.Today;
 
-        await _database!.InsertAsync(new WalkEntry
+        var entry = await _database!.Table<WalkEntry>()
+            .Where(e => e.Username == cleanUser && e.Date == today)
+            .FirstOrDefaultAsync();
+
+        if (entry == null)
         {
-            Username = username,
-            Date = DateTime.Now,
-            DistanceKm = 0,
-            DurationSeconds = seconds
-        });
+            await _database.InsertAsync(new WalkEntry
+            {
+                Username = cleanUser,
+                Date = today,
+                DistanceKm = 0,
+                DurationSeconds = durationSeconds
+            });
+        }
+        else
+        {
+            entry.DurationSeconds += durationSeconds;
+            await _database.UpdateAsync(entry);
+        }
     }
 
-    public async Task<(double DistanceKm, TimeSpan Duration)> GetWalkStatsForPeriodAsync(string username, string period)
+    public async Task<(double DistanceKm, int DurationSeconds)> GetWalkStatsAsync(string username, string period)
     {
         await InitAsync();
+        string cleanUser = string.IsNullOrWhiteSpace(username) ? "admin" : username.Trim();
+        DateTime today = DateTime.Today;
 
-        DateTime now = DateTime.Now;
-        DateTime startDate = period switch
+        DateTime fromDate = period switch
         {
-            "Dzień" => now.Date,
-            "Tydzień" => StartOfWeek(now, DayOfWeek.Monday),
-            "Miesiąc" => new DateTime(now.Year, now.Month, 1),
-            "Rok" => new DateTime(now.Year, 1, 1),
-            _ => now.Date
+            "Dzień" => today,
+            "Tydzień" => today.AddDays(-6),
+            "Miesiąc" => new DateTime(today.Year, today.Month, 1),
+            "Rok" => new DateTime(today.Year, 1, 1),
+            _ => today
         };
 
         var entries = await _database!.Table<WalkEntry>()
-            .Where(w => w.Username == username && w.Date >= startDate)
+            .Where(e => e.Username == cleanUser && e.Date >= fromDate && e.Date <= today)
             .ToListAsync();
 
         double totalKm = entries.Sum(e => e.DistanceKm);
-        int totalSeconds = entries.Sum(e => e.DurationSeconds);
+        int totalSec = entries.Sum(e => e.DurationSeconds);
 
-        return (totalKm, TimeSpan.FromSeconds(totalSeconds));
+        return (totalKm, totalSec);
     }
 
-    public async Task ClearUserWalksAsync(string username)
+    public Task<(double DistanceKm, int DurationSeconds)> GetWalkStatsForPeriodAsync(string username, string period)
+        => GetWalkStatsAsync(username, period);
+
+    public static async Task<List<User>> GetLocalSeniorsAsync()
     {
         await InitAsync();
-        await _database!.ExecuteAsync("DELETE FROM WalkEntry WHERE Username = ?", username);
+        return await _database!.Table<User>()
+            .Where(u => u.Role == "Senior")
+            .ToListAsync();
     }
 
-    private static DateTime StartOfWeek(DateTime dt, DayOfWeek startOfWeek)
+    public static async Task AssignSeniorLocalAsync(string caregiverUsername, string seniorUsername, string? displayName = null)
     {
-        int diff = (7 + (dt.DayOfWeek - startOfWeek)) % 7;
-        return dt.AddDays(-1 * diff).Date;
+        await InitAsync();
+        string cg = caregiverUsername.Trim();
+        string sn = seniorUsername.Trim();
+
+        var existing = await _database!.Table<CaregiverSeniorLink>()
+            .Where(l => l.CaregiverUsername == cg && l.SeniorUsername == sn)
+            .FirstOrDefaultAsync();
+
+        if (existing == null)
+        {
+            await _database.InsertAsync(new CaregiverSeniorLink
+            {
+                CaregiverUsername = cg,
+                SeniorUsername = sn,
+                SeniorDisplayName = string.IsNullOrWhiteSpace(displayName) ? sn : displayName.Trim(),
+                AssignedAt = DateTime.UtcNow
+            });
+        }
+    }
+
+    public static async Task RemoveSeniorLocalAsync(string caregiverUsername, string seniorUsername)
+    {
+        await InitAsync();
+        string cg = caregiverUsername.Trim();
+        string sn = seniorUsername.Trim();
+
+        var existing = await _database!.Table<CaregiverSeniorLink>()
+            .Where(l => l.CaregiverUsername == cg && l.SeniorUsername == sn)
+            .FirstOrDefaultAsync();
+
+        if (existing != null)
+        {
+            await _database.DeleteAsync(existing);
+        }
+    }
+
+    public static async Task<List<CaregiverSeniorLink>> GetAssignedSeniorsLocalAsync(string caregiverUsername)
+    {
+        await InitAsync();
+        string cg = caregiverUsername.Trim();
+        return await _database!.Table<CaregiverSeniorLink>()
+            .Where(l => l.CaregiverUsername == cg)
+            .ToListAsync();
+    }
+
+    public static async Task<(double TotalDistanceKm, int TotalDurationSeconds)> GetTotalWalkSummaryForUserAsync(string username)
+    {
+        await InitAsync();
+        string user = string.IsNullOrWhiteSpace(username) ? "admin" : username.Trim();
+        var entries = await _database!.Table<WalkEntry>()
+            .Where(e => e.Username == user)
+            .ToListAsync();
+
+        double totalKm = entries.Sum(e => e.DistanceKm);
+        int totalSec = entries.Sum(e => e.DurationSeconds);
+        return (totalKm, totalSec);
+    }
+
+    public static void SaveLocalLiveLocation(string seniorKey, double lat, double lon)
+    {
+        string key = FirebaseAuthService.SanitizeKey(seniorKey);
+        Preferences.Default.Set($"LiveLat_{key}", lat);
+        Preferences.Default.Set($"LiveLon_{key}", lon);
+        Preferences.Default.Set($"LiveTime_{key}", DateTime.UtcNow.Ticks);
+    }
+
+    public static SeniorLiveLocation? GetLocalLiveLocation(string seniorKey)
+    {
+        string key = FirebaseAuthService.SanitizeKey(seniorKey);
+        long ticks = Preferences.Default.Get($"LiveTime_{key}", 0L);
+        if (ticks <= 0)
+            return null;
+
+        double lat = Preferences.Default.Get($"LiveLat_{key}", 0.0);
+        double lon = Preferences.Default.Get($"LiveLon_{key}", 0.0);
+        return new SeniorLiveLocation(lat, lon, new DateTime(ticks, DateTimeKind.Utc));
     }
 }

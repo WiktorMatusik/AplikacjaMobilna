@@ -118,7 +118,7 @@ public partial class CompassPage : ContentPage
     private async Task SaveHomeAndCloseAsync(double lat, double lon)
     {
         string currentUser = LocalDatabaseService.CurrentUsername ?? "admin";
-        await _dbService.SaveUserHomeLocationAsync(currentUser, lat, lon);
+        await LocalDatabaseService.SaveUserHomeLocationAsync(currentUser, lat, lon);
         await _viewModel.LoadUserHomeAsync();
 
         MapOverlay.IsVisible = false;
@@ -150,7 +150,11 @@ public partial class CompassPage : ContentPage
         Location? savedHome = null;
         if (!string.IsNullOrEmpty(LocalDatabaseService.CurrentUsername))
         {
-            savedHome = await _dbService.GetUserHomeLocationAsync(LocalDatabaseService.CurrentUsername);
+            var savedHomeData = await LocalDatabaseService.GetUserHomeLocationAsync(LocalDatabaseService.CurrentUsername);
+            if (savedHomeData.HasValue)
+            {
+                savedHome = new Location(savedHomeData.Value.Latitude, savedHomeData.Value.Longitude);
+            }
         }
 
         double homeLat = savedHome?.Latitude ?? startLat;

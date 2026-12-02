@@ -4,13 +4,11 @@ namespace AplikacjaMobilna.Pages;
 
 public partial class RegisterPage : ContentPage
 {
-    private readonly FirebaseAuthService _firebaseService;
     private readonly LocalDatabaseService _localDbService;
 
     public RegisterPage()
     {
         InitializeComponent();
-        _firebaseService = new FirebaseAuthService();
         _localDbService = new LocalDatabaseService();
     }
 
@@ -32,11 +30,11 @@ public partial class RegisterPage : ContentPage
             return;
         }
 
-        var (success, message) = await _firebaseService.RegisterUserAsync(username, password, selectedRole);
+        var (success, message) = await FirebaseAuthService.RegisterUserAsync(username, password, selectedRole);
 
         if (success)
         {
-            await _localDbService.EnsureLocalUserProfileAsync(username.Trim(), selectedRole);
+            await LocalDatabaseService.EnsureLocalUserProfileAsync(username.Trim(), selectedRole);
 
             await DisplayAlertAsync("Sukces", $"Konto dla {selectedRole} ({username}) zostało utworzone!", "OK");
             await Shell.Current.GoToAsync("..");
