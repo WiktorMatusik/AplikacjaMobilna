@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="AplikacjaMobilna.Pages.CaregiverPage"
+             Shell.NavBarIsVisible="False"
+             BackgroundColor="{DynamicResource BgPrimary}">
+
+    <Grid RowDefinitions="Auto,*,Auto" Padding="16,12" RowSpacing="12">
+
+        <!-- Górny pasek opiekuna -->
+        <Border Grid.Row="0"
+                BackgroundColor="{DynamicResource CardBg}"
+                StrokeShape="RoundRectangle 16"
+                Padding="14,10">
+            <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                <VerticalStackLayout Spacing="2">
+                    <Label Text="PANEL OPIEKUNA"
+                           FontSize="{DynamicResource FontSmall}"
+                           FontAttributes="Bold"
+                           TextColor="#1565C0" />
+                    <Label Text="{Binding CaregiverName}"
+                           FontSize="{DynamicResource FontBody}"
+                           FontAttributes="Bold"
+                           TextColor="{DynamicResource TextPrimary}" />
+                </VerticalStackLayout>
+
+                <Button Grid.Column="1"
+                        Text="ODŚWIEŻ"
+                        Command="{Binding RefreshSelectedSeniorDataCommand}"
+                        BackgroundColor="#1565C0"
+                        TextColor="White"
+                        FontAttributes="Bold"
+                        FontSize="{DynamicResource FontSmall}"
+                        CornerRadius="12"
+                        Padding="14,8" />
+            </Grid>
+        </Border>
+
+        <!-- Główna treść -->
+        <ScrollView Grid.Row="1">
+            <VerticalStackLayout Spacing="14">
+
+                <!-- Wybór i przypisywanie seniorów (relacja wiele-do-wielu) -->
+                <Border BackgroundColor="{DynamicResource CardBg}"
+                        StrokeShape="RoundRectangle 18"
+                        Padding="16">
+                    <VerticalStackLayout Spacing="10">
+                        <Label Text="PODOPIECZNI SENIORZY"
+                               FontSize="{DynamicResource FontBody}"
+                               FontAttributes="Bold"
+                               TextColor="{DynamicResource TextPrimary}" />
+
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding HasAssignedSeniors}">
+                            <Picker Grid.Column="0"
+                                    Title="Wybierz seniora"
+                                    ItemsSource="{Binding AssignedSeniors}"
+                                    SelectedItem="{Binding SelectedSenior}"
+                                    TextColor="{DynamicResource TextPrimary}"
+                                    FontSize="{DynamicResource FontBody}" />
+
+                            <Button Grid.Column="1"
+                                    Text="Odłącz"
+                                    Command="{Binding RemoveSelectedSeniorCommand}"
+                                    BackgroundColor="#C62828"
+                                    TextColor="White"
+                                    FontSize="{DynamicResource FontSmall}"
+                                    CornerRadius="10"
+                                    Padding="12,8" />
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <Entry Grid.Column="0"
+                                   Placeholder="E-mail lub login seniora..."
+                                   Text="{Binding NewSeniorInput}"
+                                   TextColor="{DynamicResource TextPrimary}"
+                                   FontSize="{DynamicResource FontBody}" />
+
+                            <Button Grid.Column="1"
+                                    Text="+ DODAJ"
+                                    Command="{Binding AssignSeniorCommand}"
+                                    BackgroundColor="#2E7D32"
+                                    TextColor="White"
+                                    FontAttributes="Bold"
+                                    FontSize="{DynamicResource FontSmall}"
+                                    CornerRadius="10"
+                                    Padding="14,10" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Łączny czas spacerów seniora -->
+                <Border BackgroundColor="{DynamicResource CardBg}"
+                        StrokeShape="RoundRectangle 18"
+                        Padding="16">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="ŁĄCZNY CZAS SPACERÓW SENIORA"
+                               FontSize="{DynamicResource FontBody}"
+                               FontAttributes="Bold"
+                               TextColor="{DynamicResource TextPrimary}" />
+
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                            <Border Grid.Column="0"
+                                    BackgroundColor="#E3F2FD"
+                                    StrokeShape="RoundRectangle 14"
+                                    Padding="12">
+                                <VerticalStackLayout Spacing="4" HorizontalOptions="Center">
+                                    <Label Text="Łączny czas"
+                                           FontSize="{DynamicResource FontSmall}"
+                                           TextColor="#0D47A1"
+                                           HorizontalOptions="Center" />
+                                    <Label Text="{Binding TotalWalkTimeText}"
+                                           FontSize="{DynamicResource FontTitle}"
+                                           FontAttributes="Bold"
+                                           TextColor="#0D47A1"
+                                           HorizontalOptions="Center" />
+                                </VerticalStackLayout>
+                            </Border>
+
+                            <Border Grid.Column="1"
+                                    BackgroundColor="#E8F5E9"
+                                    StrokeShape="RoundRectangle 14"
+                                    Padding="12">
+                                <VerticalStackLayout Spacing="4" HorizontalOptions="Center">
+                                    <Label Text="Łączny dystans"
+                                           FontSize="{DynamicResource FontSmall}"
+                                           TextColor="#1B5E20"
+                                           HorizontalOptions="Center" />
+                                    <Label Text="{Binding TotalWalkDistanceText}"
+                                           FontSize="{DynamicResource FontTitle}"
+                                           FontAttributes="Bold"
+                                           TextColor="#1B5E20"
+                                           HorizontalOptions="Center" />
+                                </VerticalStackLayout>
+                            </Border>
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Znajdź seniora (lokalizacja + mapa) -->
+                <Border BackgroundColor="{DynamicResource CardBg}"
+                        StrokeShape="RoundRectangle 18"
+                        Padding="16">
+                    <VerticalStackLayout Spacing="10">
+                        <Label Text="ZNAJDŹ SENIORA (LOKALIZACJA)"
+                               FontSize="{DynamicResource FontBody}"
+                               FontAttributes="Bold"
+                               TextColor="{DynamicResource TextPrimary}" />
+
+                        <Label Text="{Binding LocationStatusText}"
+                               FontSize="{DynamicResource FontSmall}"
+                               TextColor="{DynamicResource TextSecondary}" />
+
+                        <Label Text="{Binding CoordinatesText}"
+                               FontSize="{DynamicResource FontBody}"
+                               FontAttributes="Bold"
+                               TextColor="{DynamicResource TextPrimary}" />
+
+                        <Border StrokeShape="RoundRectangle 14"
+                                HeightRequest="220"
+                                IsVisible="{Binding HasSeniorLocation}">
+                            <WebView x:Name="SeniorMapWebView"
+                                     HeightRequest="220"
+                                     HorizontalOptions="Fill" />
+                        </Border>
+
+                        <Button Text="OTWÓRZ NAWIGACJĘ DO SENIORA"
+                                Command="{Binding OpenExternalMapCommand}"
+                                BackgroundColor="#1565C0"
+                                TextColor="White"
+                                FontAttributes="Bold"
+                                FontSize="{DynamicResource FontBody}"
+                                CornerRadius="14"
+                                HeightRequest="52" />
+                    </VerticalStackLayout>
+                </Border>
+
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <!-- Dolny przycisk menu / wylogowania -->
+        <Button Grid.Row="2"
+                Text="MENU I USTAWIENIA"
+                Command="{Binding OpenMenuCommand}"
+                BackgroundColor="#37474F"
+                TextColor="White"
+                FontAttributes="Bold"
+                FontSize="{DynamicResource FontBody}"
+                CornerRadius="14"
+                HeightRequest="52" />
+
+    </Grid>
+</ContentPage>

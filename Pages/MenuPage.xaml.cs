@@ -4,7 +4,6 @@ namespace AplikacjaMobilna.Pages;
 
 public partial class MenuPage : ContentPage
 {
-    private readonly FirebaseAuthService _firebaseService = new();
     private bool _isInitializing = true;
 
     public MenuPage()
@@ -75,7 +74,7 @@ public partial class MenuPage : ContentPage
             if (!confirm)
                 return;
 
-            _firebaseService.Logout();
+            FirebaseAuthService.Logout();
 
             await MainThread.InvokeOnMainThreadAsync(async () =>
             {

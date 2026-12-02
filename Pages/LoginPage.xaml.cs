@@ -4,51 +4,61 @@ namespace AplikacjaMobilna.Pages;
 
 public partial class LoginPage : ContentPage
 {
-    private readonly FirebaseAuthService _firebaseService;
-    private readonly LocalDatabaseService _localDbService;
-
     public LoginPage()
     {
         InitializeComponent();
-        _firebaseService = new FirebaseAuthService();
-        _localDbService = new LocalDatabaseService();
     }
 
-    private async void OnLoginClicked(object sender, EventArgs e)
+    private async void OnLoginClicked(object? sender, EventArgs e)
     {
-        string username = UsernameEntry.Text;
-        string password = PasswordEntry.Text;
+        string email = UsernameEntry.Text?.Trim() ?? string.Empty;
+        string password = PasswordEntry.Text ?? string.Empty;
 
-        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
         {
-            await DisplayAlertAsync("Błąd", "Wprowadź login i hasło.", "OK");
+            await DisplayAlert("Uwaga", "Wpisz adres e-mail (lub login) oraz hasło.", "OK");
             return;
         }
 
         // Konto awaryjne offline
-        if (username == "admin" && password == "admin")
+        if (email == "admin" && password == "admin")
         {
             LocalDatabaseService.CurrentUsername = "admin";
+            FirebaseAuthService.CurrentRole = "Senior";
+            FirebaseAuthService.CurrentUserKey = "admin";
+            await LocalDatabaseService.EnsureLocalUserProfileAsync("admin", "Senior");
             await Shell.Current.GoToAsync($"///{nameof(MainPage)}");
             return;
         }
 
-        var (success, role, message) = await _firebaseService.LoginUserAsync(username, password);
-
-        if (success)
+        LoginButton.IsEnabled = false;
+        try
         {
-            await _localDbService.EnsureLocalUserProfileAsync(username.Trim(), role ?? "Senior");
+            var result = await FirebaseAuthService.LoginUserAsync(email, password);
+            if (!result.Success)
+            {
+                await DisplayAlert("Błąd logowania", result.ErrorMessage, "OK");
+                return;
+            }
 
-            await DisplayAlertAsync("Sukces", $"Zalogowano pomyślnie! Rola: {role}", "OK");
-            await Shell.Current.GoToAsync($"///{nameof(MainPage)}");
+            await LocalDatabaseService.EnsureLocalUserProfileAsync(email, result.Role);
+
+            if (string.Equals(result.Role, "Opiekun", StringComparison.OrdinalIgnoreCase))
+            {
+                await Shell.Current.GoToAsync($"///{nameof(CaregiverPage)}");
+            }
+            else
+            {
+                await Shell.Current.GoToAsync($"///{nameof(MainPage)}");
+            }
         }
-        else
+        finally
         {
-            await DisplayAlertAsync("Błąd", message, "OK");
+            LoginButton.IsEnabled = true;
         }
     }
 
-    private async void OnGoToRegisterClicked(object sender, EventArgs e)
+    private async void OnGoToRegisterClicked(object? sender, EventArgs e)
     {
         await Shell.Current.GoToAsync(nameof(RegisterPage));
     }

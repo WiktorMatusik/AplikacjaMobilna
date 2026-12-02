@@ -180,6 +180,11 @@ public partial class WalkPageViewModel : ObservableObject, IDisposable
             : $"{duration.Minutes} min {duration.Seconds} sek";
     }
 
+    private static string FormatDurationPolish(int durationSeconds)
+    {
+        return FormatDurationPolish(TimeSpan.FromSeconds(durationSeconds));
+    }
+
     public async Task RefreshStatisticsAsync()
     {
         string user = LocalDatabaseService.CurrentUsername ?? "admin";
@@ -190,13 +195,13 @@ public partial class WalkPageViewModel : ObservableObject, IDisposable
         var yearStats = await _dbService.GetWalkStatsForPeriodAsync(user, "Rok");
 
         TodayDistanceText = $"{dayStats.DistanceKm:F2} km";
-        TodayDurationText = FormatDurationPolish(dayStats.Duration);
+        TodayDurationText = FormatDurationPolish(dayStats.DurationSeconds);
         WeekDistanceText = $"{weekStats.DistanceKm:F2} km";
-        WeekDurationText = FormatDurationPolish(weekStats.Duration);
+        WeekDurationText = FormatDurationPolish(weekStats.DurationSeconds);
         MonthDistanceText = $"{monthStats.DistanceKm:F2} km";
-        MonthDurationText = FormatDurationPolish(monthStats.Duration);
+        MonthDurationText = FormatDurationPolish(monthStats.DurationSeconds);
         YearDistanceText = $"{yearStats.DistanceKm:F2} km";
-        YearDurationText = FormatDurationPolish(yearStats.Duration);
+        YearDurationText = FormatDurationPolish(yearStats.DurationSeconds);
 
         DateTime now = DateTime.Now;
         switch (SelectedPeriod)
