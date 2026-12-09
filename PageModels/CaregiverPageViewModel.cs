@@ -46,9 +46,6 @@ public partial class CaregiverPageViewModel : ObservableObject
     [ObservableProperty]
     private string _fallAlertsStatusText = "Alerty wczytują się po załadowaniu listy seniorów.";
 
-    private readonly List<IDisposable> _fallAlertSubscriptions = new();
-    private int _fallMonitoringGeneration;
-
     public bool CanShowFallNotifications { get; set; }
 
     public double CurrentSeniorLatitude { get; private set; }
@@ -116,12 +113,46 @@ public partial class CaregiverPageViewModel : ObservableObject
                 HasSeniorLocation = false;
             }
 
-            await StartFallAlertMonitoringAsync();
+            UpdateFallAlertBackgroundService();
         }
         finally
         {
             IsBusy = false;
         }
+    }
+
+    private void UpdateFallAlertBackgroundService()
+    {
+        if (!string.Equals(FirebaseAuthService.CurrentRole, "Opiekun", StringComparison.OrdinalIgnoreCase))
+        {
+            StopFallAlertMonitoring();
+            FallAlertsStatusText = "Zaloguj się jako opiekun, aby nasłuchiwać alertów.";
+            return;
+        }
+
+        if (!HasAssignedSeniors)
+        {
+            StopFallAlertMonitoring();
+            FallAlertsStatusText = "Brak seniorów do monitorowania alertów.";
+            return;
+        }
+
+#if ANDROID
+        Platforms.Android.CaregiverAlertForegroundService.StartMonitoring();
+        FallAlertsStatusText = CanShowFallNotifications
+            ? "Nasłuch alertów działa w tle (również na pulpicie)."
+            : "Nasłuch działa w tle, ale brak zgody na powiadomienia systemowe.";
+#else
+        FallAlertsStatusText = "Nasłuch w tle obsługiwany jest na Androidzie.";
+#endif
+    }
+
+    public void StopFallAlertMonitoring()
+    {
+#if ANDROID
+        Platforms.Android.CaregiverAlertForegroundService.StopMonitoring();
+#endif
+        FallAlertsStatusText = "Nasłuch alertów nieaktywny.";
     }
 
     [RelayCommand]
@@ -202,105 +233,6 @@ public partial class CaregiverPageViewModel : ObservableObject
         await FirebaseAuthService.RemoveSeniorFromCaregiverAsync(caregiverKey, SelectedSenior.Key);
         await LocalDatabaseService.RemoveSeniorLocalAsync(caregiverUsername, SelectedSenior.Username);
         await LoadSeniorsAsync();
-    }
-
-    public void StopFallAlertMonitoring()
-    {
-        _fallMonitoringGeneration++;
-        foreach (var subscription in _fallAlertSubscriptions)
-            subscription.Dispose();
-        _fallAlertSubscriptions.Clear();
-        FallAlertsStatusText = "Nasłuch alertów nieaktywny.";
-    }
-
-    private async Task StartFallAlertMonitoringAsync()
-    {
-        StopFallAlertMonitoring();
-        int generation = _fallMonitoringGeneration;
-
-        if (!string.Equals(FirebaseAuthService.CurrentRole, "Opiekun", StringComparison.OrdinalIgnoreCase))
-        {
-            FallAlertsStatusText = "Zaloguj się jako opiekun, aby nasłuchiwać alertów.";
-            return;
-        }
-
-        if (AssignedSeniors.Count == 0)
-        {
-            FallAlertsStatusText = "Brak seniorów do monitorowania alertów.";
-            return;
-        }
-
-        FallAlertsStatusText = CanShowFallNotifications
-            ? "Nasłuch alertów działa w aplikacji. Nie jest to powiadomienie push w tle."
-            : "Brak zgody na powiadomienia; alerty będą widoczne tylko po otwarciu aplikacji.";
-
-        foreach (var senior in AssignedSeniors)
-        {
-            var existing = await FirebaseAuthService.GetExistingFallAlertIdsAsync(senior.Key);
-            if (generation != _fallMonitoringGeneration)
-                return;
-
-            if (!existing.Success)
-            {
-                FallAlertsStatusText = "Nie udało się połączyć z bazą alertów. Sprawdź internet i reguły Firebase.";
-                continue;
-            }
-
-            var knownAlertIds = existing.AlertIds;
-            var knownAlertIdsLock = new object();
-            try
-            {
-                var subscription = FirebaseAuthService.SubscribeToFallAlerts(
-                    senior.Key,
-                    (alertId, alert) =>
-                    {
-                        if (generation != _fallMonitoringGeneration)
-                            return;
-
-                        lock (knownAlertIdsLock)
-                        {
-                            if (!knownAlertIds.Add(alertId))
-                                return;
-                        }
-
-                        MainThread.BeginInvokeOnMainThread(() =>
-                        {
-                            if (generation != _fallMonitoringGeneration)
-                                return;
-
-                            string title = "Możliwy upadek seniora";
-                            string message = $"{alert.Username} może potrzebować pomocy. Sprawdź jego sytuację.";
-#if ANDROID
-                            if (CanShowFallNotifications)
-                                Platforms.Android.FallAlertNotifier.Show(title, message, alertId);
-                            else
-                                _ = Shell.Current.DisplayAlert(title, message, "OK");
-#else
-                            _ = Shell.Current.DisplayAlert(title, message, "OK");
-#endif
-                        });
-                    },
-                    ex =>
-                    {
-                        System.Diagnostics.Debug.WriteLine($"Fall alert stream failed for {senior.Key}: {ex}");
-                        MainThread.BeginInvokeOnMainThread(() =>
-                        {
-                            if (generation == _fallMonitoringGeneration)
-                                FallAlertsStatusText = "Utracono połączenie z alertami Firebase.";
-                        });
-                    });
-
-                if (generation == _fallMonitoringGeneration)
-                    _fallAlertSubscriptions.Add(subscription);
-                else
-                    subscription.Dispose();
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"Starting fall alert stream failed for {senior.Key}: {ex}");
-                FallAlertsStatusText = "Nie udało się uruchomić nasłuchu alertów Firebase.";
-            }
-        }
     }
 
     [RelayCommand]

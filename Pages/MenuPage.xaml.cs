@@ -74,9 +74,11 @@ public partial class MenuPage : ContentPage
             if (!confirm)
                 return;
 
-            #if ANDROID
+#if ANDROID
             if (string.Equals(FirebaseAuthService.CurrentRole, "Senior", StringComparison.OrdinalIgnoreCase))
                 Platforms.Android.FallMonitoringForegroundService.StopMonitoring();
+            else if (string.Equals(FirebaseAuthService.CurrentRole, "Opiekun", StringComparison.OrdinalIgnoreCase))
+                Platforms.Android.CaregiverAlertForegroundService.StopMonitoring();
 #endif
             FirebaseAuthService.Logout();
 

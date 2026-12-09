@@ -32,7 +32,6 @@ public partial class CaregiverPage : ContentPage
 
     protected override void OnDisappearing()
     {
-        _viewModel.StopFallAlertMonitoring();
         base.OnDisappearing();
     }
 
