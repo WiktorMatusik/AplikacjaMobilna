@@ -3,13 +3,13 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="AplikacjaMobilna.Pages.CaregiverPage"
              Shell.NavBarIsVisible="False"
-             BackgroundColor="{DynamicResource BgPrimary}">
+             BackgroundColor="{DynamicResource AppBackgroundColor}">
 
     <Grid RowDefinitions="Auto,*,Auto" Padding="16,12" RowSpacing="12">
 
         <!-- Górny pasek opiekuna -->
         <Border Grid.Row="0"
-                BackgroundColor="{DynamicResource CardBg}"
+                BackgroundColor="{DynamicResource CardBackgroundColor}"
                 StrokeShape="RoundRectangle 16"
                 Padding="14,10">
             <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
@@ -17,11 +17,11 @@
                     <Label Text="PANEL OPIEKUNA"
                            FontSize="{DynamicResource FontSmall}"
                            FontAttributes="Bold"
-                           TextColor="#1565C0" />
+                           TextColor="{DynamicResource AccentColor}" />
                     <Label Text="{Binding CaregiverName}"
                            FontSize="{DynamicResource FontBody}"
                            FontAttributes="Bold"
-                           TextColor="{DynamicResource TextPrimary}" />
+                           TextColor="{DynamicResource PrimaryTextColor}" />
                 </VerticalStackLayout>
 
                 <Button Grid.Column="1"
@@ -41,25 +41,26 @@
             <VerticalStackLayout Spacing="14">
 
                 <!-- Wybór i przypisywanie seniorów (relacja wiele-do-wielu) -->
-                <Border BackgroundColor="{DynamicResource CardBg}"
+                <Border BackgroundColor="{DynamicResource CardBackgroundColor}"
                         StrokeShape="RoundRectangle 18"
                         Padding="16">
                     <VerticalStackLayout Spacing="10">
                         <Label Text="PODOPIECZNI SENIORZY"
                                FontSize="{DynamicResource FontBody}"
                                FontAttributes="Bold"
-                               TextColor="{DynamicResource TextPrimary}" />
+                               TextColor="{DynamicResource PrimaryTextColor}" />
 
                         <Label Text="{Binding FallAlertsStatusText}"
                                FontSize="{DynamicResource FontSmall}"
-                               TextColor="{DynamicResource TextSecondary}" />
+                               TextColor="{DynamicResource SecondaryTextColor}" />
 
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding HasAssignedSeniors}">
                             <Picker Grid.Column="0"
                                     Title="Wybierz seniora"
                                     ItemsSource="{Binding AssignedSeniors}"
                                     SelectedItem="{Binding SelectedSenior}"
-                                    TextColor="{DynamicResource TextPrimary}"
+                                    TextColor="{DynamicResource PrimaryTextColor}"
+                                    TitleColor="{DynamicResource SecondaryTextColor}"
                                     FontSize="{DynamicResource FontBody}" />
 
                             <Button Grid.Column="1"
@@ -74,9 +75,10 @@
 
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                             <Entry Grid.Column="0"
-                                   Placeholder="E-mail lub login seniora..."
+                                   Placeholder="Login seniora..."
                                    Text="{Binding NewSeniorInput}"
-                                   TextColor="{DynamicResource TextPrimary}"
+                                   TextColor="{DynamicResource PrimaryTextColor}"
+                                   PlaceholderColor="{DynamicResource SecondaryTextColor}"
                                    FontSize="{DynamicResource FontBody}" />
 
                             <Button Grid.Column="1"
@@ -93,46 +95,46 @@
                 </Border>
 
                 <!-- Łączny czas spacerów seniora -->
-                <Border BackgroundColor="{DynamicResource CardBg}"
+                <Border BackgroundColor="{DynamicResource CardBackgroundColor}"
                         StrokeShape="RoundRectangle 18"
                         Padding="16">
                     <VerticalStackLayout Spacing="8">
                         <Label Text="ŁĄCZNY CZAS SPACERÓW SENIORA"
                                FontSize="{DynamicResource FontBody}"
                                FontAttributes="Bold"
-                               TextColor="{DynamicResource TextPrimary}" />
+                               TextColor="{DynamicResource PrimaryTextColor}" />
 
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
                             <Border Grid.Column="0"
-                                    BackgroundColor="#E3F2FD"
+                                    BackgroundColor="{DynamicResource SecondaryCardColor}"
                                     StrokeShape="RoundRectangle 14"
                                     Padding="12">
                                 <VerticalStackLayout Spacing="4" HorizontalOptions="Center">
                                     <Label Text="Łączny czas"
                                            FontSize="{DynamicResource FontSmall}"
-                                           TextColor="#0D47A1"
+                                           TextColor="{DynamicResource AccentColor}"
                                            HorizontalOptions="Center" />
                                     <Label Text="{Binding TotalWalkTimeText}"
                                            FontSize="{DynamicResource FontTitle}"
                                            FontAttributes="Bold"
-                                           TextColor="#0D47A1"
+                                           TextColor="{DynamicResource PrimaryTextColor}"
                                            HorizontalOptions="Center" />
                                 </VerticalStackLayout>
                             </Border>
 
                             <Border Grid.Column="1"
-                                    BackgroundColor="#E8F5E9"
+                                    BackgroundColor="{DynamicResource SecondaryCardColor}"
                                     StrokeShape="RoundRectangle 14"
                                     Padding="12">
                                 <VerticalStackLayout Spacing="4" HorizontalOptions="Center">
                                     <Label Text="Łączny dystans"
                                            FontSize="{DynamicResource FontSmall}"
-                                           TextColor="#1B5E20"
+                                           TextColor="{DynamicResource AccentColor}"
                                            HorizontalOptions="Center" />
                                     <Label Text="{Binding TotalWalkDistanceText}"
                                            FontSize="{DynamicResource FontTitle}"
                                            FontAttributes="Bold"
-                                           TextColor="#1B5E20"
+                                           TextColor="{DynamicResource PrimaryTextColor}"
                                            HorizontalOptions="Center" />
                                 </VerticalStackLayout>
                             </Border>
@@ -141,23 +143,23 @@
                 </Border>
 
                 <!-- Znajdź seniora (lokalizacja + mapa) -->
-                <Border BackgroundColor="{DynamicResource CardBg}"
+                <Border BackgroundColor="{DynamicResource CardBackgroundColor}"
                         StrokeShape="RoundRectangle 18"
                         Padding="16">
                     <VerticalStackLayout Spacing="10">
                         <Label Text="ZNAJDŹ SENIORA (LOKALIZACJA)"
                                FontSize="{DynamicResource FontBody}"
                                FontAttributes="Bold"
-                               TextColor="{DynamicResource TextPrimary}" />
+                               TextColor="{DynamicResource PrimaryTextColor}" />
 
                         <Label Text="{Binding LocationStatusText}"
                                FontSize="{DynamicResource FontSmall}"
-                               TextColor="{DynamicResource TextSecondary}" />
+                               TextColor="{DynamicResource SecondaryTextColor}" />
 
                         <Label Text="{Binding CoordinatesText}"
                                FontSize="{DynamicResource FontBody}"
                                FontAttributes="Bold"
-                               TextColor="{DynamicResource TextPrimary}" />
+                               TextColor="{DynamicResource PrimaryTextColor}" />
 
                         <Border StrokeShape="RoundRectangle 14"
                                 HeightRequest="220"
@@ -185,8 +187,8 @@
         <Button Grid.Row="2"
                 Text="MENU I USTAWIENIA"
                 Command="{Binding OpenMenuCommand}"
-                BackgroundColor="#37474F"
-                TextColor="White"
+                BackgroundColor="{DynamicResource NavBarBgColor}"
+                TextColor="{DynamicResource NavBarTextColor}"
                 FontAttributes="Bold"
                 FontSize="{DynamicResource FontBody}"
                 CornerRadius="14"

@@ -11,17 +11,17 @@ public partial class LoginPage : ContentPage
 
     private async void OnLoginClicked(object? sender, EventArgs e)
     {
-        string email = UsernameEntry.Text?.Trim() ?? string.Empty;
+        string login = UsernameEntry.Text?.Trim() ?? string.Empty;
         string password = PasswordEntry.Text ?? string.Empty;
 
-        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
+        if (string.IsNullOrWhiteSpace(login) || string.IsNullOrWhiteSpace(password))
         {
-            await DisplayAlert("Uwaga", "Wpisz adres e-mail (lub login) oraz hasło.", "OK");
+            await DisplayAlert("Uwaga", "Wpisz login oraz hasło.", "OK");
             return;
         }
 
         // Konto awaryjne offline
-        if (email == "admin" && password == "admin")
+        if (login == "admin" && password == "admin")
         {
             LocalDatabaseService.CurrentUsername = "admin";
             FirebaseAuthService.CurrentRole = "Senior";
@@ -34,14 +34,14 @@ public partial class LoginPage : ContentPage
         LoginButton.IsEnabled = false;
         try
         {
-            var result = await FirebaseAuthService.LoginUserAsync(email, password);
+            var result = await FirebaseAuthService.LoginUserAsync(login, password);
             if (!result.Success)
             {
                 await DisplayAlert("Błąd logowania", result.ErrorMessage, "OK");
                 return;
             }
 
-            await LocalDatabaseService.EnsureLocalUserProfileAsync(email, result.Role);
+            await LocalDatabaseService.EnsureLocalUserProfileAsync(login, result.Role);
 
             if (string.Equals(result.Role, "Opiekun", StringComparison.OrdinalIgnoreCase))
             {

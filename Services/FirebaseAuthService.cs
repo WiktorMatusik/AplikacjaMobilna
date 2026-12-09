@@ -59,7 +59,7 @@ public static class FirebaseAuthService
         set => Preferences.Default.Set(UserKeyStorage, SanitizeKey(value));
     }
 
-    private static string ToFirebaseEmail(string login)
+    private static string ToFirebaseAuthIdentifier(string login)
     {
         string trimmed = login.Trim();
         return trimmed.Contains('@') ? trimmed : $"{trimmed.ToLowerInvariant()}@aplikacjaseniora.pl";
@@ -135,10 +135,10 @@ public static class FirebaseAuthService
         try
         {
             string cleanLogin = login.Trim();
-            string firebaseEmail = ToFirebaseEmail(cleanLogin);
+            string authIdentifier = ToFirebaseAuthIdentifier(cleanLogin);
 
             var client = GetAuthClient();
-            var credentials = await client.CreateUserWithEmailAndPasswordAsync(firebaseEmail, password);
+            var credentials = await client.CreateUserWithEmailAndPasswordAsync(authIdentifier, password);
             string uid = credentials.User.Uid;
             string userKey = SanitizeKey(uid);
 
@@ -152,7 +152,6 @@ public static class FirebaseAuthService
             {
                 await db.Child("Users").Child(uid).PutAsync(new
                 {
-                    Email = cleanLogin,
                     Login = cleanLogin,
                     Role = role,
                     UserKey = userKey,
@@ -180,10 +179,10 @@ public static class FirebaseAuthService
         try
         {
             string cleanLogin = login.Trim();
-            string firebaseEmail = ToFirebaseEmail(cleanLogin);
+            string authIdentifier = ToFirebaseAuthIdentifier(cleanLogin);
 
             var client = GetAuthClient();
-            var credentials = await client.SignInWithEmailAndPasswordAsync(firebaseEmail, password);
+            var credentials = await client.SignInWithEmailAndPasswordAsync(authIdentifier, password);
             string uid = credentials.User.Uid;
             string userKey = SanitizeKey(uid);
 
@@ -349,7 +348,6 @@ public static class FirebaseAuthService
             {
                 SeniorKey = safeSenior,
                 SeniorLogin = LocalDatabaseService.CurrentUsername,
-                SeniorEmail = LocalDatabaseService.CurrentUsername,
                 AssignedAt = DateTime.UtcNow
             });
 
@@ -422,7 +420,7 @@ public static class FirebaseAuthService
                 string key = !string.IsNullOrWhiteSpace(item.Object.SeniorKey) ? item.Object.SeniorKey : item.Key;
                 string login = !string.IsNullOrWhiteSpace(item.Object.SeniorLogin)
                     ? item.Object.SeniorLogin
-                    : (!string.IsNullOrWhiteSpace(item.Object.SeniorEmail) ? item.Object.SeniorEmail : key);
+                    : key;
                 result.Add(new SeniorCloudInfo(key, login, login));
             }
         }
@@ -669,7 +667,6 @@ public static class FirebaseAuthService
 
     private sealed class UserCloudProfile
     {
-        public string? Email { get; set; }
         public string? Login { get; set; }
         public string? Role { get; set; }
         public string? UserKey { get; set; }
@@ -685,7 +682,6 @@ public static class FirebaseAuthService
     {
         public string? SeniorKey { get; set; }
         public string? SeniorLogin { get; set; }
-        public string? SeniorEmail { get; set; }
     }
 
     private sealed class CaregiverLinkRequestDto

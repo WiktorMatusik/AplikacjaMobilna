@@ -161,7 +161,7 @@ public partial class CaregiverPageViewModel : ObservableObject
         string query = NewSeniorInput?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(query))
         {
-            await Shell.Current.DisplayAlert("Uwaga", "Wpisz e-mail lub login seniora do przypisania.", "OK");
+            await Shell.Current.DisplayAlert("Uwaga", "Wpisz login seniora do przypisania.", "OK");
             return;
         }
 
@@ -178,7 +178,7 @@ public partial class CaregiverPageViewModel : ObservableObject
             {
                 await Shell.Current.DisplayAlert(
                     "Nie znaleziono seniora",
-                    "Sprawdź login lub e-mail seniora, połączenie internetowe i konfigurację Firebase.",
+                    "Sprawdź login seniora, połączenie internetowe i konfigurację Firebase.",
                     "OK");
                 return;
             }
