@@ -43,6 +43,14 @@ public partial class CaregiverPageViewModel : ObservableObject
     [ObservableProperty]
     private bool _isBusy;
 
+    [ObservableProperty]
+    private string _fallAlertsStatusText = "Alerty wczytują się po załadowaniu listy seniorów.";
+
+    private readonly List<IDisposable> _fallAlertSubscriptions = new();
+    private int _fallMonitoringGeneration;
+
+    public bool CanShowFallNotifications { get; set; }
+
     public double CurrentSeniorLatitude { get; private set; }
     public double CurrentSeniorLongitude { get; private set; }
 
@@ -83,16 +91,6 @@ public partial class CaregiverPageViewModel : ObservableObject
                 await LocalDatabaseService.AssignSeniorLocalAsync(caregiverUsername, item.Username, item.DisplayName);
             }
 
-            var localLinks = await LocalDatabaseService.GetAssignedSeniorsLocalAsync(caregiverUsername);
-            foreach (var link in localLinks)
-            {
-                string key = FirebaseAuthService.SanitizeKey(link.SeniorUsername);
-                if (!merged.ContainsKey(key))
-                {
-                    merged[key] = new SeniorItemViewModel(key, link.SeniorUsername, link.SeniorDisplayName);
-                }
-            }
-
             string? previousKey = SelectedSenior?.Key;
             AssignedSeniors.Clear();
             foreach (var s in merged.Values)
@@ -106,6 +104,7 @@ public partial class CaregiverPageViewModel : ObservableObject
             {
                 SelectedSenior = AssignedSeniors.FirstOrDefault(s => s.Key == previousKey)
                                  ?? AssignedSeniors[0];
+                await RefreshSelectedSeniorDataAsync();
             }
             else
             {
@@ -116,6 +115,8 @@ public partial class CaregiverPageViewModel : ObservableObject
                 CoordinatesText = "Brak danych";
                 HasSeniorLocation = false;
             }
+
+            await StartFallAlertMonitoringAsync();
         }
         finally
         {
@@ -141,25 +142,36 @@ public partial class CaregiverPageViewModel : ObservableObject
                 ? "admin"
                 : LocalDatabaseService.CurrentUsername;
 
-            var cloudSeniors = await FirebaseAuthService.GetAllSeniorsAsync();
-            var matchedCloud = cloudSeniors.FirstOrDefault(s =>
-                string.Equals(s.Username, query, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(s.Key, query, StringComparison.OrdinalIgnoreCase));
+            var lookup = await FirebaseAuthService.FindSeniorByLoginAsync(query);
+            if (!lookup.Success)
+            {
+                await Shell.Current.DisplayAlert(
+                    "Nie znaleziono seniora",
+                    "Sprawdź login lub e-mail seniora, połączenie internetowe i konfigurację Firebase.",
+                    "OK");
+                return;
+            }
 
-            string targetKey = matchedCloud?.Key ?? FirebaseAuthService.SanitizeKey(query);
-            string targetUsername = matchedCloud?.Username ?? query;
+            var matchedCloud = lookup.Senior!;
+            bool requestSent = await FirebaseAuthService.RequestCaregiverLinkAsync(
+                caregiverKey,
+                matchedCloud.Key,
+                caregiverUsername);
 
-            await FirebaseAuthService.AssignSeniorToCaregiverAsync(caregiverKey, targetKey, targetUsername);
-            await LocalDatabaseService.AssignSeniorLocalAsync(caregiverUsername, targetUsername, targetUsername);
+            if (!requestSent)
+            {
+                await Shell.Current.DisplayAlert(
+                    "Nie wysłano prośby",
+                    "Nie udało się wysłać prośby. Senior może być już powiązany z tym kontem albo wystąpił problem z połączeniem.",
+                    "OK");
+                return;
+            }
 
             NewSeniorInput = string.Empty;
-            await LoadSeniorsAsync();
-
-            var added = AssignedSeniors.FirstOrDefault(s => s.Key == targetKey);
-            if (added != null)
-            {
-                SelectedSenior = added;
-            }
+            await Shell.Current.DisplayAlert(
+                "Prośba wysłana",
+                $"Użytkownik {matchedCloud.Username} otrzyma prośbę o powiązanie. Dostęp zostanie przyznany dopiero po jej zaakceptowaniu.",
+                "OK");
         }
         finally
         {
@@ -190,6 +202,105 @@ public partial class CaregiverPageViewModel : ObservableObject
         await FirebaseAuthService.RemoveSeniorFromCaregiverAsync(caregiverKey, SelectedSenior.Key);
         await LocalDatabaseService.RemoveSeniorLocalAsync(caregiverUsername, SelectedSenior.Username);
         await LoadSeniorsAsync();
+    }
+
+    public void StopFallAlertMonitoring()
+    {
+        _fallMonitoringGeneration++;
+        foreach (var subscription in _fallAlertSubscriptions)
+            subscription.Dispose();
+        _fallAlertSubscriptions.Clear();
+        FallAlertsStatusText = "Nasłuch alertów nieaktywny.";
+    }
+
+    private async Task StartFallAlertMonitoringAsync()
+    {
+        StopFallAlertMonitoring();
+        int generation = _fallMonitoringGeneration;
+
+        if (!string.Equals(FirebaseAuthService.CurrentRole, "Opiekun", StringComparison.OrdinalIgnoreCase))
+        {
+            FallAlertsStatusText = "Zaloguj się jako opiekun, aby nasłuchiwać alertów.";
+            return;
+        }
+
+        if (AssignedSeniors.Count == 0)
+        {
+            FallAlertsStatusText = "Brak seniorów do monitorowania alertów.";
+            return;
+        }
+
+        FallAlertsStatusText = CanShowFallNotifications
+            ? "Nasłuch alertów działa w aplikacji. Nie jest to powiadomienie push w tle."
+            : "Brak zgody na powiadomienia; alerty będą widoczne tylko po otwarciu aplikacji.";
+
+        foreach (var senior in AssignedSeniors)
+        {
+            var existing = await FirebaseAuthService.GetExistingFallAlertIdsAsync(senior.Key);
+            if (generation != _fallMonitoringGeneration)
+                return;
+
+            if (!existing.Success)
+            {
+                FallAlertsStatusText = "Nie udało się połączyć z bazą alertów. Sprawdź internet i reguły Firebase.";
+                continue;
+            }
+
+            var knownAlertIds = existing.AlertIds;
+            var knownAlertIdsLock = new object();
+            try
+            {
+                var subscription = FirebaseAuthService.SubscribeToFallAlerts(
+                    senior.Key,
+                    (alertId, alert) =>
+                    {
+                        if (generation != _fallMonitoringGeneration)
+                            return;
+
+                        lock (knownAlertIdsLock)
+                        {
+                            if (!knownAlertIds.Add(alertId))
+                                return;
+                        }
+
+                        MainThread.BeginInvokeOnMainThread(() =>
+                        {
+                            if (generation != _fallMonitoringGeneration)
+                                return;
+
+                            string title = "Możliwy upadek seniora";
+                            string message = $"{alert.Username} może potrzebować pomocy. Sprawdź jego sytuację.";
+#if ANDROID
+                            if (CanShowFallNotifications)
+                                Platforms.Android.FallAlertNotifier.Show(title, message, alertId);
+                            else
+                                _ = Shell.Current.DisplayAlert(title, message, "OK");
+#else
+                            _ = Shell.Current.DisplayAlert(title, message, "OK");
+#endif
+                        });
+                    },
+                    ex =>
+                    {
+                        System.Diagnostics.Debug.WriteLine($"Fall alert stream failed for {senior.Key}: {ex}");
+                        MainThread.BeginInvokeOnMainThread(() =>
+                        {
+                            if (generation == _fallMonitoringGeneration)
+                                FallAlertsStatusText = "Utracono połączenie z alertami Firebase.";
+                        });
+                    });
+
+                if (generation == _fallMonitoringGeneration)
+                    _fallAlertSubscriptions.Add(subscription);
+                else
+                    subscription.Dispose();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Starting fall alert stream failed for {senior.Key}: {ex}");
+                FallAlertsStatusText = "Nie udało się uruchomić nasłuchu alertów Firebase.";
+            }
+        }
     }
 
     [RelayCommand]

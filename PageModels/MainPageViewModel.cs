@@ -19,7 +19,19 @@ public partial class MainPageViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _isCaregiverConnected = true;
 
+    [ObservableProperty]
+    private bool _hasPendingLinkRequest;
+
+    [ObservableProperty]
+    private bool _hasLinkRequestError;
+
+    [ObservableProperty]
+    private string _pendingLinkRequestText = string.Empty;
+
     private readonly IDispatcherTimer? _timer;
+    private readonly IDispatcherTimer? _linkRequestTimer;
+    private CaregiverLinkRequest? _pendingLinkRequest;
+    private bool _isRefreshingLinkRequests;
 
     public MainPageViewModel()
     {
@@ -44,6 +56,18 @@ public partial class MainPageViewModel : ObservableObject, IDisposable
                 if (DateTime.Now.Second % 10 == 0) UpdateBatteryLevel();
             };
             _timer.Start();
+        }
+
+        if (string.Equals(FirebaseAuthService.CurrentRole, "Senior", StringComparison.OrdinalIgnoreCase))
+        {
+            _ = RefreshPendingLinkRequestsAsync();
+            _linkRequestTimer = Application.Current?.Dispatcher.CreateTimer();
+            if (_linkRequestTimer != null)
+            {
+                _linkRequestTimer.Interval = TimeSpan.FromSeconds(30);
+                _linkRequestTimer.Tick += async (_, _) => await RefreshPendingLinkRequestsAsync();
+                _linkRequestTimer.Start();
+            }
         }
     }
 
@@ -88,6 +112,72 @@ public partial class MainPageViewModel : ObservableObject, IDisposable
         await Shell.Current.DisplayAlertAsync("SOS", "Wysyłanie sygnału ratunkowego do opiekuna...", "OK");
     }
 
+    private async Task RefreshPendingLinkRequestsAsync()
+    {
+        if (_isRefreshingLinkRequests)
+            return;
+
+        _isRefreshingLinkRequests = true;
+        try
+        {
+            var result = await FirebaseAuthService.GetPendingCaregiverLinkRequestsAsync();
+            HasLinkRequestError = !result.Success;
+            if (!result.Success)
+            {
+                HasPendingLinkRequest = false;
+                PendingLinkRequestText = string.Empty;
+                _pendingLinkRequest = null;
+                return;
+            }
+
+            _pendingLinkRequest = result.Requests.FirstOrDefault();
+            HasPendingLinkRequest = _pendingLinkRequest != null;
+            PendingLinkRequestText = _pendingLinkRequest == null
+                ? string.Empty
+                : result.Requests.Count == 1
+                    ? $"{_pendingLinkRequest.CaregiverUsername} prosi o dostęp do Twojej lokalizacji i statystyk spacerów."
+                    : $"{_pendingLinkRequest.CaregiverUsername} i inni opiekunowie proszą o powiązanie ({result.Requests.Count} oczekujących).";
+        }
+        finally
+        {
+            _isRefreshingLinkRequests = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task AcceptPendingLinkRequestAsync()
+    {
+        if (_pendingLinkRequest == null)
+            return;
+
+        bool accepted = await FirebaseAuthService.AcceptCaregiverLinkRequestAsync(_pendingLinkRequest.CaregiverKey);
+        if (!accepted)
+        {
+            await Shell.Current.DisplayAlert("Błąd", "Nie udało się zaakceptować prośby. Sprawdź połączenie i spróbuj ponownie.", "OK");
+            return;
+        }
+
+        await Shell.Current.DisplayAlert("Powiązanie zaakceptowane", "Opiekun może teraz zobaczyć udostępniane dane.", "OK");
+        await RefreshPendingLinkRequestsAsync();
+    }
+
+    [RelayCommand]
+    private async Task RejectPendingLinkRequestAsync()
+    {
+        if (_pendingLinkRequest == null)
+            return;
+
+        bool rejected = await FirebaseAuthService.RejectCaregiverLinkRequestAsync(_pendingLinkRequest.CaregiverKey);
+        if (!rejected)
+        {
+            await Shell.Current.DisplayAlert("Błąd", "Nie udało się odrzucić prośby. Sprawdź połączenie i spróbuj ponownie.", "OK");
+            return;
+        }
+
+        await Shell.Current.DisplayAlert("Prośba odrzucona", "Powiązanie nie zostało utworzone.", "OK");
+        await RefreshPendingLinkRequestsAsync();
+    }
+
     [RelayCommand]
     private async Task OpenCompassAsync()
     {
@@ -115,6 +205,7 @@ public partial class MainPageViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _timer?.Stop();
+        _linkRequestTimer?.Stop();
         WalkTrackingService.DistanceChanged -= OnWalkDistanceChanged;
         try
         {

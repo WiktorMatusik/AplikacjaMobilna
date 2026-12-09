@@ -47,6 +47,53 @@
         <ScrollView Grid.Row="1">
             <VerticalStackLayout Spacing="22" Padding="20" MaximumWidthRequest="500" HorizontalOptions="Fill">
 
+                <Border IsVisible="{Binding HasLinkRequestError}"
+                        BackgroundColor="#FEF2F2"
+                        Stroke="#FCA5A5"
+                        StrokeThickness="1"
+                        StrokeShape="RoundRectangle 16"
+                        Padding="16">
+                    <Label Text="Nie można sprawdzić próśb o powiązanie. Sprawdź połączenie internetowe."
+                           TextColor="#991B1B"
+                           FontAttributes="Bold"
+                           HorizontalTextAlignment="Center" />
+                </Border>
+
+                <Border IsVisible="{Binding HasPendingLinkRequest}"
+                        BackgroundColor="{DynamicResource CaregiverCardBg}"
+                        Stroke="{DynamicResource CaregiverCardBorder}"
+                        StrokeThickness="1"
+                        StrokeShape="RoundRectangle 16"
+                        Padding="16">
+                    <VerticalStackLayout Spacing="10">
+                        <Label Text="PROŚBA O POWIĄZANIE"
+                               FontAttributes="Bold"
+                               FontSize="{DynamicResource FontBody}"
+                               TextColor="{DynamicResource CaregiverTitleColor}"
+                               HorizontalTextAlignment="Center" />
+                        <Label Text="{Binding PendingLinkRequestText}"
+                               FontSize="{DynamicResource FontSmall}"
+                               TextColor="{DynamicResource PrimaryTextColor}"
+                               HorizontalTextAlignment="Center" />
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                            <Button Grid.Column="0"
+                                    Text="AKCEPTUJ"
+                                    Command="{Binding AcceptPendingLinkRequestCommand}"
+                                    BackgroundColor="#15803D"
+                                    TextColor="White"
+                                    FontAttributes="Bold"
+                                    CornerRadius="12" />
+                            <Button Grid.Column="1"
+                                    Text="ODRZUĆ"
+                                    Command="{Binding RejectPendingLinkRequestCommand}"
+                                    BackgroundColor="#B91C1C"
+                                    TextColor="White"
+                                    FontAttributes="Bold"
+                                    CornerRadius="12" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+
                 <!-- Przycisk SOS -->
                 <Border Stroke="#FCA5A5" 
                         StrokeThickness="6"

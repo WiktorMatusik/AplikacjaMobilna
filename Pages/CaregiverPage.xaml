@@ -26,7 +26,7 @@
 
                 <Button Grid.Column="1"
                         Text="ODŚWIEŻ"
-                        Command="{Binding RefreshSelectedSeniorDataCommand}"
+                        Command="{Binding LoadSeniorsCommand}"
                         BackgroundColor="#1565C0"
                         TextColor="White"
                         FontAttributes="Bold"
@@ -49,6 +49,10 @@
                                FontSize="{DynamicResource FontBody}"
                                FontAttributes="Bold"
                                TextColor="{DynamicResource TextPrimary}" />
+
+                        <Label Text="{Binding FallAlertsStatusText}"
+                               FontSize="{DynamicResource FontSmall}"
+                               TextColor="{DynamicResource TextSecondary}" />
 
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding HasAssignedSeniors}">
                             <Picker Grid.Column="0"

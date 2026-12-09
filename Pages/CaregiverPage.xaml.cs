@@ -20,7 +20,20 @@ public partial class CaregiverPage : ContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+#if ANDROID
+        var notificationPermission = await Permissions.CheckStatusAsync<Permissions.PostNotifications>();
+        if (notificationPermission != PermissionStatus.Granted)
+            notificationPermission = await Permissions.RequestAsync<Permissions.PostNotifications>();
+
+        _viewModel.CanShowFallNotifications = notificationPermission == PermissionStatus.Granted;
+#endif
         await _viewModel.LoadSeniorsAsync();
+    }
+
+    protected override void OnDisappearing()
+    {
+        _viewModel.StopFallAlertMonitoring();
+        base.OnDisappearing();
     }
 
     private void InitMap()

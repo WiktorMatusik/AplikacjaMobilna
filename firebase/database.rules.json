@@ -1,0 +1,54 @@
+{
+	"rules": {
+		".read": false,
+		".write": false,
+		"Users": {
+			"$uid": {
+				".read": "auth != null && auth.uid === $uid",
+				".write": "auth != null && auth.uid === $uid && !data.exists()"
+			}
+		},
+		"SeniorLoginIndex": {
+			"$indexKey": {
+				".read": "auth != null && root.child('Users').child(auth.uid).child('Role').val() === 'Opiekun'",
+				".write": "auth != null && ((newData.exists() && newData.child('Uid').val() === auth.uid && root.child('Users').child(auth.uid).child('Role').val() === 'Senior' && newData.child('UserKey').val() === root.child('Users').child(auth.uid).child('UserKey').val() && newData.child('Login').val() === root.child('Users').child(auth.uid).child('Login').val()) || (!newData.exists() && data.child('Uid').val() === auth.uid))"
+			}
+		},
+		"CareLinkRequests": {
+			"$seniorKey": {
+				".read": "auth != null && root.child('Users').child(auth.uid).child('Role').val() === 'Senior' && root.child('Users').child(auth.uid).child('UserKey').val() === $seniorKey",
+				"$caregiverKey": {
+					".write": "auth != null && ((root.child('Users').child(auth.uid).child('Role').val() === 'Opiekun' && root.child('Users').child(auth.uid).child('UserKey').val() === $caregiverKey && newData.child('CaregiverKey').val() === $caregiverKey && newData.child('CaregiverUsername').val() === root.child('Users').child(auth.uid).child('Login').val()) || (root.child('Users').child(auth.uid).child('Role').val() === 'Senior' && root.child('Users').child(auth.uid).child('UserKey').val() === $seniorKey && !newData.exists() && data.exists()))"
+				}
+			}
+		},
+		"CareLinks": {
+			"$caregiverKey": {
+				".read": "auth != null && root.child('Users').child(auth.uid).child('Role').val() === 'Opiekun' && root.child('Users').child(auth.uid).child('UserKey').val() === $caregiverKey",
+				"$seniorKey": {
+					".write": "auth != null && ((root.child('Users').child(auth.uid).child('Role').val() === 'Senior' && root.child('Users').child(auth.uid).child('UserKey').val() === $seniorKey && root.child('CareLinkRequests').child($seniorKey).child($caregiverKey).exists() && newData.child('SeniorKey').val() === $seniorKey) || (root.child('Users').child(auth.uid).child('Role').val() === 'Opiekun' && root.child('Users').child(auth.uid).child('UserKey').val() === $caregiverKey && data.exists() && !newData.exists()))"
+				}
+			}
+		},
+		"LiveLocations": {
+			"$seniorKey": {
+				".read": "auth != null && (root.child('Users').child(auth.uid).child('UserKey').val() === $seniorKey || (root.child('Users').child(auth.uid).child('Role').val() === 'Opiekun' && root.child('CareLinks').child(root.child('Users').child(auth.uid).child('UserKey').val()).child($seniorKey).exists()))",
+				".write": "auth != null && root.child('Users').child(auth.uid).child('Role').val() === 'Senior' && root.child('Users').child(auth.uid).child('UserKey').val() === $seniorKey"
+			}
+		},
+		"WalkSummaries": {
+			"$seniorKey": {
+				".read": "auth != null && (root.child('Users').child(auth.uid).child('UserKey').val() === $seniorKey || (root.child('Users').child(auth.uid).child('Role').val() === 'Opiekun' && root.child('CareLinks').child(root.child('Users').child(auth.uid).child('UserKey').val()).child($seniorKey).exists()))",
+				".write": "auth != null && root.child('Users').child(auth.uid).child('Role').val() === 'Senior' && root.child('Users').child(auth.uid).child('UserKey').val() === $seniorKey"
+			}
+		},
+		"FallAlerts": {
+			"$seniorKey": {
+				".read": "auth != null && (root.child('Users').child(auth.uid).child('UserKey').val() === $seniorKey || (root.child('Users').child(auth.uid).child('Role').val() === 'Opiekun' && root.child('CareLinks').child(root.child('Users').child(auth.uid).child('UserKey').val()).child($seniorKey).exists()))",
+				"$alertId": {
+					".write": "auth != null && root.child('Users').child(auth.uid).child('Role').val() === 'Senior' && root.child('Users').child(auth.uid).child('UserKey').val() === $seniorKey && !data.exists() && newData.hasChildren(['CreatedAtUtc'])"
+				}
+			}
+		}
+	}
+}

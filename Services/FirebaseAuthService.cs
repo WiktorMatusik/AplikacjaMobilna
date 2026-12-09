@@ -1,15 +1,20 @@
 ﻿using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Firebase.Auth;
 using Firebase.Auth.Providers;
+using Firebase.Auth.Repository;
 using Firebase.Database;
 using Firebase.Database.Query;
 
 namespace AplikacjaMobilna.Services;
 
 public record SeniorCloudInfo(string Key, string Username, string DisplayName);
+public record CaregiverLinkRequest(string CaregiverKey, string CaregiverUsername, DateTime RequestedAtUtc);
 public record SeniorLiveLocation(double Latitude, double Longitude, DateTime UpdatedAtUtc);
 public record SeniorWalkSummary(double TotalDistanceKm, int TotalDurationSeconds, DateTime UpdatedAtUtc);
+public record SeniorFallAlert(string Username, DateTime CreatedAtUtc);
 
 public static class FirebaseAuthService
 {
@@ -72,6 +77,7 @@ public static class FirebaseAuthService
         {
             ApiKey = config.ApiKey,
             AuthDomain = config.AuthDomain,
+            UserRepository = new FileUserRepository("CareLink"),
             Providers = new FirebaseAuthProvider[]
             {
                 new EmailProvider()
@@ -97,7 +103,17 @@ public static class FirebaseAuthService
             }
         }
 
-        return string.IsNullOrWhiteSpace(_databaseUrl) ? null : new FirebaseClient(_databaseUrl);
+        return string.IsNullOrWhiteSpace(_databaseUrl)
+            ? null
+            : new FirebaseClient(_databaseUrl, new FirebaseOptions
+            {
+                AuthTokenAsyncFactory = async () =>
+                {
+                    var user = GetAuthClient().User
+                        ?? throw new InvalidOperationException("Zaloguj się ponownie, aby uzyskać dostęp do Firebase.");
+                    return await user.GetIdTokenAsync();
+                }
+            });
     }
 
     public static string SanitizeKey(string raw)
@@ -142,6 +158,9 @@ public static class FirebaseAuthService
                     UserKey = userKey,
                     CreatedAt = DateTime.UtcNow
                 });
+
+                if (string.Equals(role, "Senior", StringComparison.OrdinalIgnoreCase))
+                    await WriteSeniorLoginIndexAsync(db, uid, userKey, cleanLogin);
             }
 
             return (true, string.Empty);
@@ -180,6 +199,8 @@ public static class FirebaseAuthService
                 if (userProfile != null && !string.IsNullOrWhiteSpace(userProfile.Role))
                 {
                     role = userProfile.Role;
+                    if (string.Equals(role, "Senior", StringComparison.OrdinalIgnoreCase))
+                        await WriteSeniorLoginIndexAsync(db, uid, userKey, userProfile.Login ?? cleanLogin);
                 }
             }
 
@@ -196,66 +217,164 @@ public static class FirebaseAuthService
         }
     }
 
-    public static async Task<List<SeniorCloudInfo>> GetAllSeniorsAsync()
+    public static async Task<(bool Success, SeniorCloudInfo? Senior)> FindSeniorByLoginAsync(string login)
     {
-        var result = new List<SeniorCloudInfo>();
         try
         {
+            if (!string.Equals(CurrentRole, "Opiekun", StringComparison.OrdinalIgnoreCase) ||
+                string.IsNullOrWhiteSpace(CurrentUid))
+                return (false, null);
+
             var db = GetDatabaseClient();
             if (db == null)
-                return result;
+                return (false, null);
 
-            var users = await db.Child("Users").OnceAsync<UserCloudProfile>();
-            foreach (var u in users)
-            {
-                if (u.Object == null)
-                    continue;
+            string requestedLogin = login.Trim();
+            var index = await db.Child("SeniorLoginIndex")
+                .Child(GetSeniorLoginIndexKey(requestedLogin))
+                .OnceSingleAsync<SeniorLoginIndexDto>();
+            if (index == null || string.IsNullOrWhiteSpace(index.UserKey) ||
+                string.IsNullOrWhiteSpace(index.Login) ||
+                !string.Equals(index.Login, requestedLogin, StringComparison.OrdinalIgnoreCase))
+                return (false, null);
 
-                if (string.Equals(u.Object.Role, "Senior", StringComparison.OrdinalIgnoreCase))
-                {
-                    string key = !string.IsNullOrWhiteSpace(u.Object.UserKey)
-                        ? u.Object.UserKey
-                        : SanitizeKey(u.Key);
-                    string username = !string.IsNullOrWhiteSpace(u.Object.Login)
-                        ? u.Object.Login
-                        : (!string.IsNullOrWhiteSpace(u.Object.Email) ? u.Object.Email : u.Key);
-                    result.Add(new SeniorCloudInfo(key, username, username));
-                }
-            }
+            return (true, new SeniorCloudInfo(index.UserKey, index.Login, index.Login));
         }
         catch
         {
-            // Tryb offline - fallback obsługuje LocalDatabaseService
+            return (false, null);
         }
-
-        return result;
     }
 
-    public static async Task<bool> AssignSeniorToCaregiverAsync(string caregiverKey, string seniorKey, string seniorLogin)
+    public static async Task<bool> RequestCaregiverLinkAsync(string caregiverKey, string seniorKey, string caregiverUsername)
     {
         try
         {
+            if (!string.Equals(CurrentRole, "Opiekun", StringComparison.OrdinalIgnoreCase) ||
+                string.IsNullOrWhiteSpace(CurrentUid))
+                return false;
+
+            string safeCaregiver = SanitizeKey(caregiverKey);
+            if (safeCaregiver != CurrentUserKey)
+                return false;
+
+            var db = GetDatabaseClient();
+            if (db == null)
+                return false;
+
+            string safeSenior = SanitizeKey(seniorKey);
+            if (safeCaregiver == safeSenior)
+                return false;
+
+            var existingLink = await db.Child("CareLinks").Child(safeCaregiver).Child(safeSenior)
+                .OnceSingleAsync<CareLinkDto>();
+            if (existingLink != null)
+                return false;
+
+            await db.Child("CareLinkRequests").Child(safeSenior).Child(safeCaregiver).PutAsync(new
+            {
+                CaregiverKey = safeCaregiver,
+                CaregiverUsername = caregiverUsername,
+                RequestedAtUtc = DateTime.UtcNow
+            });
+
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static async Task<(bool Success, List<CaregiverLinkRequest> Requests)> GetPendingCaregiverLinkRequestsAsync()
+    {
+        var result = new List<CaregiverLinkRequest>();
+        try
+        {
+            if (!string.Equals(CurrentRole, "Senior", StringComparison.OrdinalIgnoreCase))
+                return (true, result);
+
+            if (string.IsNullOrWhiteSpace(CurrentUid))
+                return (false, result);
+
+            var db = GetDatabaseClient();
+            if (db == null)
+                return (false, result);
+
+            var requests = await db.Child("CareLinkRequests").Child(CurrentUserKey)
+                .OnceAsync<CaregiverLinkRequestDto>();
+
+            foreach (var request in requests)
+            {
+                if (request.Object == null)
+                    continue;
+
+                string caregiverKey = string.IsNullOrWhiteSpace(request.Object.CaregiverKey)
+                    ? request.Key
+                    : request.Object.CaregiverKey;
+                result.Add(new CaregiverLinkRequest(
+                    caregiverKey,
+                    request.Object.CaregiverUsername ?? caregiverKey,
+                    request.Object.RequestedAtUtc));
+            }
+
+            return (true, result);
+        }
+        catch
+        {
+            return (false, result);
+        }
+    }
+
+    public static async Task<bool> AcceptCaregiverLinkRequestAsync(string caregiverKey)
+    {
+        try
+        {
+            if (!string.Equals(CurrentRole, "Senior", StringComparison.OrdinalIgnoreCase) ||
+                string.IsNullOrWhiteSpace(CurrentUid))
+                return false;
+
             var db = GetDatabaseClient();
             if (db == null)
                 return false;
 
             string safeCaregiver = SanitizeKey(caregiverKey);
-            string safeSenior = SanitizeKey(seniorKey);
+            string safeSenior = CurrentUserKey;
+            var request = await db.Child("CareLinkRequests").Child(safeSenior).Child(safeCaregiver)
+                .OnceSingleAsync<CaregiverLinkRequestDto>();
+            if (request == null)
+                return false;
 
             await db.Child("CareLinks").Child(safeCaregiver).Child(safeSenior).PutAsync(new
             {
                 SeniorKey = safeSenior,
-                SeniorLogin = seniorLogin,
-                SeniorEmail = seniorLogin,
+                SeniorLogin = LocalDatabaseService.CurrentUsername,
+                SeniorEmail = LocalDatabaseService.CurrentUsername,
                 AssignedAt = DateTime.UtcNow
             });
 
-            await db.Child("SeniorCaregivers").Child(safeSenior).Child(safeCaregiver).PutAsync(new
-            {
-                CaregiverKey = safeCaregiver,
-                AssignedAt = DateTime.UtcNow
-            });
+            await db.Child("CareLinkRequests").Child(safeSenior).Child(safeCaregiver).DeleteAsync();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
+    public static async Task<bool> RejectCaregiverLinkRequestAsync(string caregiverKey)
+    {
+        try
+        {
+            if (!string.Equals(CurrentRole, "Senior", StringComparison.OrdinalIgnoreCase) ||
+                string.IsNullOrWhiteSpace(CurrentUid))
+                return false;
+
+            var db = GetDatabaseClient();
+            if (db == null)
+                return false;
+
+            await db.Child("CareLinkRequests").Child(CurrentUserKey).Child(SanitizeKey(caregiverKey)).DeleteAsync();
             return true;
         }
         catch
@@ -276,7 +395,6 @@ public static class FirebaseAuthService
             string safeSenior = SanitizeKey(seniorKey);
 
             await db.Child("CareLinks").Child(safeCaregiver).Child(safeSenior).DeleteAsync();
-            await db.Child("SeniorCaregivers").Child(safeSenior).Child(safeCaregiver).DeleteAsync();
             return true;
         }
         catch
@@ -314,6 +432,92 @@ public static class FirebaseAuthService
         }
 
         return result;
+    }
+
+    public static async Task<bool> PublishFallAlertAsync()
+    {
+        if (!string.Equals(CurrentRole, "Senior", StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(CurrentUid))
+            return false;
+
+        try
+        {
+            var db = GetDatabaseClient();
+            if (db == null)
+                return false;
+
+            await db.Child("FallAlerts").Child(CurrentUserKey).Child(Guid.NewGuid().ToString("N")).PutAsync(new
+            {
+                CreatedAtUtc = DateTime.UtcNow,
+                Username = LocalDatabaseService.CurrentUsername
+            });
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static async Task<(bool Success, HashSet<string> AlertIds)> GetExistingFallAlertIdsAsync(string seniorKey)
+    {
+        try
+        {
+            var db = GetDatabaseClient();
+            if (db == null || string.IsNullOrWhiteSpace(CurrentUid))
+                return (false, new HashSet<string>(StringComparer.Ordinal));
+
+            var alerts = await db.Child("FallAlerts").Child(SanitizeKey(seniorKey))
+                .OnceAsync<FallAlertDto>();
+            return (true, alerts.Select(alert => alert.Key).ToHashSet(StringComparer.Ordinal));
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Loading existing fall alerts failed: {ex}");
+            return (false, new HashSet<string>(StringComparer.Ordinal));
+        }
+    }
+
+    public static IDisposable SubscribeToFallAlerts(
+        string seniorKey,
+        Action<string, SeniorFallAlert> onAlert,
+        Action<Exception> onError)
+    {
+        if (!string.Equals(CurrentRole, "Opiekun", StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(CurrentUid))
+            throw new InvalidOperationException("Zaloguj się jako opiekun, aby nasłuchiwać alertów.");
+
+        var db = GetDatabaseClient()
+            ?? throw new InvalidOperationException("Nie można połączyć się z Realtime Database.");
+        var query = db.Child("FallAlerts").Child(SanitizeKey(seniorKey));
+        return query.AsObservable<FallAlertDto>().Subscribe(
+            change =>
+            {
+                if (change.EventType == Firebase.Database.Streaming.FirebaseEventType.Delete ||
+                    change.Object == null)
+                    return;
+
+                onAlert(change.Key, new SeniorFallAlert(
+                    change.Object.Username ?? "Senior",
+                    change.Object.CreatedAtUtc));
+            },
+            onError);
+    }
+
+    private static string GetSeniorLoginIndexKey(string login)
+    {
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(login.Trim().ToLowerInvariant()));
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    private static async Task WriteSeniorLoginIndexAsync(FirebaseClient db, string uid, string userKey, string login)
+    {
+        await db.Child("SeniorLoginIndex").Child(GetSeniorLoginIndexKey(login)).PutAsync(new
+        {
+            Uid = uid,
+            UserKey = userKey,
+            Login = login
+        });
     }
 
     public static async Task PublishSeniorLocationAsync(double latitude, double longitude)
@@ -422,7 +626,7 @@ public static class FirebaseAuthService
         LocalDatabaseService.CurrentUsername = string.Empty;
     }
 
-    private static (string ApiKey, string AuthDomain, string DatabaseUrl) LoadFirebaseConfig()
+    internal static (string ApiKey, string AuthDomain, string DatabaseUrl, string ProjectId) LoadFirebaseConfig()
     {
         var assembly = Assembly.GetExecutingAssembly();
         var resourceName = assembly.GetManifestResourceNames()
@@ -443,7 +647,7 @@ public static class FirebaseAuthService
         string apiKey = client.GetProperty("api_key")[0].GetProperty("current_key").GetString() ?? string.Empty;
         string authDomain = $"{projectId}.firebaseapp.com";
 
-        return (apiKey, authDomain, databaseUrl);
+        return (apiKey, authDomain, databaseUrl, projectId);
     }
 
     private static string MapFirebaseError(AuthErrorReason reason) => reason switch
@@ -465,11 +669,24 @@ public static class FirebaseAuthService
         public string? UserKey { get; set; }
     }
 
+    private sealed class SeniorLoginIndexDto
+    {
+        public string? UserKey { get; set; }
+        public string? Login { get; set; }
+    }
+
     private sealed class CareLinkDto
     {
         public string? SeniorKey { get; set; }
         public string? SeniorLogin { get; set; }
         public string? SeniorEmail { get; set; }
+    }
+
+    private sealed class CaregiverLinkRequestDto
+    {
+        public string? CaregiverKey { get; set; }
+        public string? CaregiverUsername { get; set; }
+        public DateTime RequestedAtUtc { get; set; }
     }
 
     private sealed class LiveLocationDto
@@ -484,5 +701,11 @@ public static class FirebaseAuthService
         public double TotalDistanceKm { get; set; }
         public int TotalDurationSeconds { get; set; }
         public DateTime UpdatedAtUtc { get; set; }
+    }
+
+    private sealed class FallAlertDto
+    {
+        public string? Username { get; set; }
+        public DateTime CreatedAtUtc { get; set; }
     }
 }
