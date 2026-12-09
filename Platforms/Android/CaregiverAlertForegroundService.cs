@@ -68,7 +68,7 @@ public sealed class CaregiverAlertForegroundService : Service
 
         var notification = new NotificationCompat.Builder(this, MonitoringChannelId)
             .SetContentTitle("Opieka aktywna — nasłuch alertów")
-            .SetContentText("Aplikacja monitoruje powiadomienia o upadku w tle.")
+            .SetContentText("Aplikacja monitoruje powiadomienia o upadku i SOS w tle.")
             .SetSmallIcon(global::Android.Resource.Drawable.IcDialogInfo)
             .SetContentIntent(pendingIntent)
             .SetOngoing(true)
@@ -120,9 +120,18 @@ public sealed class CaregiverAlertForegroundService : Service
                             return;
                     }
 
-                    string title = "Możliwy upadek seniora";
-                    string message = $"{alert.Username} może potrzebować pomocy. Sprawdź jego sytuację.";
-                    FallAlertNotifier.Show(title, message, alertId);
+                    if (string.Equals(alert.AlertType, "SOS", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string title = "WEZWANIE SOS";
+                        string message = $"{alert.Username} nacisnął przycisk SOS i pilnie potrzebuje pomocy!";
+                        FallAlertNotifier.ShowSos(title, message, alertId);
+                    }
+                    else
+                    {
+                        string title = "Możliwy upadek seniora";
+                        string message = $"{alert.Username} może potrzebować pomocy. Sprawdź jego sytuację.";
+                        FallAlertNotifier.Show(title, message, alertId);
+                    }
                 },
                 ex => System.Diagnostics.Debug.WriteLine($"Błąd strumienia alertów ({senior.Key}): {ex}"));
 

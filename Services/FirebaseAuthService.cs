@@ -14,7 +14,7 @@ public record SeniorCloudInfo(string Key, string Username, string DisplayName);
 public record CaregiverLinkRequest(string CaregiverKey, string CaregiverUsername, DateTime RequestedAtUtc);
 public record SeniorLiveLocation(double Latitude, double Longitude, DateTime UpdatedAtUtc);
 public record SeniorWalkSummary(double TotalDistanceKm, int TotalDurationSeconds, DateTime UpdatedAtUtc);
-public record SeniorFallAlert(string Username, DateTime CreatedAtUtc);
+public record SeniorFallAlert(string Username, DateTime CreatedAtUtc, string AlertType = "FALL");
 
 public static class FirebaseAuthService
 {
@@ -434,7 +434,11 @@ public static class FirebaseAuthService
         return result;
     }
 
-    public static async Task<bool> PublishFallAlertAsync()
+    public static Task<bool> PublishFallAlertAsync() => PublishAlertInternalAsync("FALL");
+
+    public static Task<bool> PublishSosAlertAsync() => PublishAlertInternalAsync("SOS");
+
+    private static async Task<bool> PublishAlertInternalAsync(string alertType)
     {
         if (!string.Equals(CurrentRole, "Senior", StringComparison.OrdinalIgnoreCase) ||
             string.IsNullOrWhiteSpace(CurrentUid))
@@ -449,7 +453,8 @@ public static class FirebaseAuthService
             await db.Child("FallAlerts").Child(CurrentUserKey).Child(Guid.NewGuid().ToString("N")).PutAsync(new
             {
                 CreatedAtUtc = DateTime.UtcNow,
-                Username = LocalDatabaseService.CurrentUsername
+                Username = LocalDatabaseService.CurrentUsername,
+                AlertType = alertType
             });
             return true;
         }
@@ -499,7 +504,8 @@ public static class FirebaseAuthService
 
                 onAlert(change.Key, new SeniorFallAlert(
                     change.Object.Username ?? "Senior",
-                    change.Object.CreatedAtUtc));
+                    change.Object.CreatedAtUtc,
+                    change.Object.AlertType ?? "FALL"));
             },
             onError);
     }
@@ -707,5 +713,6 @@ public static class FirebaseAuthService
     {
         public string? Username { get; set; }
         public DateTime CreatedAtUtc { get; set; }
+        public string? AlertType { get; set; }
     }
 }

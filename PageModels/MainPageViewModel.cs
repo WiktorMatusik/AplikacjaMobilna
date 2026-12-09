@@ -32,6 +32,7 @@ public partial class MainPageViewModel : ObservableObject, IDisposable
     private readonly IDispatcherTimer? _linkRequestTimer;
     private CaregiverLinkRequest? _pendingLinkRequest;
     private bool _isRefreshingLinkRequests;
+    private bool _isSendingSos;
 
     public MainPageViewModel()
     {
@@ -109,7 +110,41 @@ public partial class MainPageViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task TriggerSosAsync()
     {
-        await Shell.Current.DisplayAlertAsync("SOS", "Wysyłanie sygnału ratunkowego do opiekuna...", "OK");
+        if (_isSendingSos)
+            return;
+
+        bool confirm = await Shell.Current.DisplayAlertAsync(
+            "Wezwanie SOS",
+            "Czy na pewno chcesz wysłać pilne wezwanie SOS do opiekuna?",
+            "Wyślij SOS",
+            "Anuluj");
+
+        if (!confirm)
+            return;
+
+        _isSendingSos = true;
+        try
+        {
+            bool sent = await FirebaseAuthService.PublishSosAlertAsync();
+            if (sent)
+            {
+                await Shell.Current.DisplayAlertAsync(
+                    "Wezwanie SOS wysłane",
+                    "Sygnał SOS został zapisany. Opiekun zobaczy go, gdy jego aplikacja będzie połączona i otwarta.",
+                    "OK");
+            }
+            else
+            {
+                await Shell.Current.DisplayAlertAsync(
+                    "Nie udało się wysłać SOS",
+                    "Nie można połączyć się z Firebase lub konto nie jest zalogowane jako Senior. Skontaktuj się bezpośrednio z opiekunem, jeśli potrzebujesz pomocy.",
+                    "OK");
+            }
+        }
+        finally
+        {
+            _isSendingSos = false;
+        }
     }
 
     private async Task RefreshPendingLinkRequestsAsync()
