@@ -57,6 +57,14 @@
 					".write": "auth != null && root.child('Users').child(auth.uid).child('Role').val() === 'Senior' && root.child('Users').child(auth.uid).child('UserKey').val() === $seniorKey && !data.exists() && newData.hasChildren(['CreatedAtUtc'])"
 				}
 			}
+		},
+		"WalkHistory": {
+			"$seniorKey": {
+				".read": "auth != null && (root.child('Users').child(auth.uid).child('UserKey').val() === $seniorKey || (root.child('Users').child(auth.uid).child('Role').val() === 'Opiekun' && root.child('CareLinks').child(root.child('Users').child(auth.uid).child('UserKey').val()).child($seniorKey).exists()))",
+				"$walkId": {
+					".write": "auth != null && root.child('Users').child(auth.uid).child('Role').val() === 'Senior' && root.child('Users').child(auth.uid).child('UserKey').val() === $seniorKey"
+				}
+			}
 		}
 	}
 }

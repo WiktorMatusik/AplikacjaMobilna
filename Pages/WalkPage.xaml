@@ -2,7 +2,9 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:vm="clr-namespace:AplikacjaMobilna.PageModels"
+             xmlns:models="clr-namespace:AplikacjaMobilna.Models"
              x:Class="AplikacjaMobilna.Pages.WalkPage"
+             x:Name="ThisWalkPage"
              x:DataType="vm:WalkPageViewModel"
              BackgroundColor="{DynamicResource AppBackgroundColor}"
              Title="Mój Spacer">
@@ -13,31 +15,44 @@
 
     <Grid RowDefinitions="Auto, *" Padding="16" RowSpacing="12" MaximumWidthRequest="520" HorizontalOptions="Fill">
 
-        <!-- Przełącznik zakładek: Mapa vs Statystyki -->
+        <!-- Przełącznik zakładek: Mapa vs Kalendarz vs Statystyki -->
         <Border Grid.Row="0" 
                 BackgroundColor="{DynamicResource CardBackgroundColor}" 
                 Stroke="{DynamicResource CardBorderColor}" 
                 StrokeThickness="1" 
                 Padding="4" 
                 StrokeShape="RoundRectangle 16">
-            <Grid ColumnDefinitions="*, *" ColumnSpacing="4">
+            <Grid ColumnDefinitions="*, *, *" ColumnSpacing="4">
                 <Button Grid.Column="0"
-                        Text="🗺️ Mapa trasy"
+                        Text="🗺️ Mapa"
                         Command="{Binding ShowMapTabCommand}"
                         BackgroundColor="{Binding MapTabBgColor}"
                         TextColor="{Binding MapTabTextColor}"
                         FontAttributes="Bold"
-                        FontSize="15"
+                        FontSize="13"
+                        Padding="4,0"
                         CornerRadius="12"
                         HeightRequest="46" />
 
                 <Button Grid.Column="1"
+                        Text="📅 Kalendarz"
+                        Command="{Binding ShowCalendarTabCommand}"
+                        BackgroundColor="{Binding CalendarTabBgColor}"
+                        TextColor="{Binding CalendarTabTextColor}"
+                        FontAttributes="Bold"
+                        FontSize="13"
+                        Padding="4,0"
+                        CornerRadius="12"
+                        HeightRequest="46" />
+
+                <Button Grid.Column="2"
                         Text="📊 Statystyki"
                         Command="{Binding ShowStatsTabCommand}"
                         BackgroundColor="{Binding StatsTabBgColor}"
                         TextColor="{Binding StatsTabTextColor}"
                         FontAttributes="Bold"
-                        FontSize="15"
+                        FontSize="13"
+                        Padding="4,0"
                         CornerRadius="12"
                         HeightRequest="46" />
             </Grid>
@@ -100,7 +115,168 @@
             </Grid>
         </Grid>
 
-        <!-- ZAKŁADKA 2: PANEL STATYSTYK (DZIEŃ / TYDZIEŃ / MIESIĄC / ROK) -->
+        <!-- ZAKŁADKA 2: KALENDARZ I HISTORIA SPACERÓW -->
+        <ScrollView Grid.Row="1" IsVisible="{Binding IsCalendarTabVisible}">
+            <VerticalStackLayout Spacing="14" Padding="0,4,0,12">
+
+                <!-- Karta kalendarza miesięcznego -->
+                <Border BackgroundColor="{DynamicResource CardBackgroundColor}"
+                        Stroke="{DynamicResource CardBorderColor}"
+                        StrokeThickness="1"
+                        Padding="14"
+                        StrokeShape="RoundRectangle 20">
+                    <VerticalStackLayout Spacing="10">
+
+                        <!-- Nawigacja miesiąca -->
+                        <Grid ColumnDefinitions="Auto, *, Auto" ColumnSpacing="8">
+                            <Button Grid.Column="0"
+                                    Text="◀"
+                                    Command="{Binding PreviousMonthCommand}"
+                                    BackgroundColor="#E2E8F0"
+                                    TextColor="#1E293B"
+                                    FontAttributes="Bold"
+                                    FontSize="15"
+                                    WidthRequest="44"
+                                    HeightRequest="42"
+                                    CornerRadius="10" />
+
+                            <Label Grid.Column="1"
+                                   Text="{Binding CurrentMonthTitle}"
+                                   FontSize="{DynamicResource FontMedium}"
+                                   FontAttributes="Bold"
+                                   TextColor="{DynamicResource PrimaryTextColor}"
+                                   HorizontalTextAlignment="Center"
+                                   VerticalOptions="Center" />
+
+                            <Button Grid.Column="2"
+                                    Text="▶"
+                                    Command="{Binding NextMonthCommand}"
+                                    BackgroundColor="#E2E8F0"
+                                    TextColor="#1E293B"
+                                    FontAttributes="Bold"
+                                    FontSize="15"
+                                    WidthRequest="44"
+                                    HeightRequest="42"
+                                    CornerRadius="10" />
+                        </Grid>
+
+                        <!-- Nagłówki dni tygodnia -->
+                        <Grid ColumnDefinitions="*, *, *, *, *, *, *" ColumnSpacing="4">
+                            <Label Grid.Column="0" Text="Pn" FontSize="12" FontAttributes="Bold" TextColor="{DynamicResource SecondaryTextColor}" HorizontalTextAlignment="Center" />
+                            <Label Grid.Column="1" Text="Wt" FontSize="12" FontAttributes="Bold" TextColor="{DynamicResource SecondaryTextColor}" HorizontalTextAlignment="Center" />
+                            <Label Grid.Column="2" Text="Śr" FontSize="12" FontAttributes="Bold" TextColor="{DynamicResource SecondaryTextColor}" HorizontalTextAlignment="Center" />
+                            <Label Grid.Column="3" Text="Cz" FontSize="12" FontAttributes="Bold" TextColor="{DynamicResource SecondaryTextColor}" HorizontalTextAlignment="Center" />
+                            <Label Grid.Column="4" Text="Pt" FontSize="12" FontAttributes="Bold" TextColor="{DynamicResource SecondaryTextColor}" HorizontalTextAlignment="Center" />
+                            <Label Grid.Column="5" Text="So" FontSize="12" FontAttributes="Bold" TextColor="{DynamicResource SecondaryTextColor}" HorizontalTextAlignment="Center" />
+                            <Label Grid.Column="6" Text="Nd" FontSize="12" FontAttributes="Bold" TextColor="{DynamicResource SecondaryTextColor}" HorizontalTextAlignment="Center" />
+                        </Grid>
+
+                        <!-- Siatka dni miesiąca -->
+                        <FlexLayout BindableLayout.ItemsSource="{Binding CalendarDays}"
+                                    Wrap="Wrap"
+                                    JustifyContent="SpaceBetween"
+                                    AlignItems="Center">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="vm:CalendarDayItem">
+                                    <Grid WidthRequest="42" HeightRequest="42" Margin="2">
+                                        <Button Text="{Binding DayNumberText}"
+                                                BackgroundColor="{Binding BackgroundColor}"
+                                                BorderColor="{Binding BorderColor}"
+                                                BorderWidth="1.5"
+                                                TextColor="{Binding TextColor}"
+                                                FontAttributes="Bold"
+                                                FontSize="14"
+                                                Padding="0"
+                                                CornerRadius="12"
+                                                Command="{Binding BindingContext.SelectDayCommand, Source={x:Reference ThisWalkPage}}"
+                                                CommandParameter="{Binding .}" />
+                                        <BoxView WidthRequest="6"
+                                                 HeightRequest="6"
+                                                 CornerRadius="3"
+                                                 Color="#0F766E"
+                                                 HorizontalOptions="Center"
+                                                 VerticalOptions="End"
+                                                 Margin="0,0,0,4"
+                                                 InputTransparent="True"
+                                                 IsVisible="{Binding HasWalks}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </FlexLayout>
+
+                        <Label Text="Podświetlone dni z kropką oznaczają spacery"
+                               FontSize="{DynamicResource FontSmall}"
+                               TextColor="{DynamicResource SecondaryTextColor}"
+                               HorizontalTextAlignment="Center" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Lista spacerów z wybranego dnia -->
+                <Border BackgroundColor="{DynamicResource CardBackgroundColor}"
+                        Stroke="{DynamicResource CardBorderColor}"
+                        StrokeThickness="1"
+                        Padding="16"
+                        StrokeShape="RoundRectangle 20">
+                    <VerticalStackLayout Spacing="10">
+                        <Label Text="{Binding SelectedDayTitle}"
+                               FontSize="{DynamicResource FontMedium}"
+                               FontAttributes="Bold"
+                               TextColor="{DynamicResource PrimaryTextColor}" />
+
+                        <Label Text="{Binding SelectedDaySummaryText}"
+                               FontSize="{DynamicResource FontSmall}"
+                               FontAttributes="Bold"
+                               TextColor="#0F766E" />
+
+                        <Label Text="Wybierz dzień w kalendarzu, aby zobaczyć listę spacerów i trasę."
+                               FontSize="{DynamicResource FontSmall}"
+                               TextColor="{DynamicResource SecondaryTextColor}"
+                               IsVisible="{Binding HasNoWalksOnSelectedDay}" />
+
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding DayWalks}" Spacing="10">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="models:WalkRecord">
+                                    <Border BackgroundColor="{DynamicResource AppBackgroundColor}"
+                                            Stroke="{DynamicResource CardBorderColor}"
+                                            StrokeThickness="1"
+                                            Padding="12"
+                                            StrokeShape="RoundRectangle 14">
+                                        <Grid ColumnDefinitions="*, Auto" ColumnSpacing="10">
+                                            <VerticalStackLayout Grid.Column="0" Spacing="3" VerticalOptions="Center">
+                                                <Label Text="{Binding TimeRangeText}"
+                                                       FontSize="{DynamicResource FontBody}"
+                                                       FontAttributes="Bold"
+                                                       TextColor="{DynamicResource PrimaryTextColor}" />
+                                                <Label Text="{Binding SummaryText}"
+                                                       FontSize="{DynamicResource FontSmall}"
+                                                       FontAttributes="Bold"
+                                                       TextColor="#0F766E" />
+                                            </VerticalStackLayout>
+
+                                            <Button Grid.Column="1"
+                                                    Text="🗺️ Trasa"
+                                                    Command="{Binding BindingContext.ShowWalkRouteCommand, Source={x:Reference ThisWalkPage}}"
+                                                    CommandParameter="{Binding .}"
+                                                    BackgroundColor="#0F766E"
+                                                    TextColor="White"
+                                                    FontAttributes="Bold"
+                                                    FontSize="13"
+                                                    Padding="12,0"
+                                                    HeightRequest="42"
+                                                    CornerRadius="10"
+                                                    VerticalOptions="Center" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </Border>
+
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <!-- ZAKŁADKA 3: PANEL STATYSTYK (DZIEŃ / TYDZIEŃ / MIESIĄC / ROK) -->
         <ScrollView Grid.Row="1" IsVisible="{Binding IsStatsTabVisible}">
             <VerticalStackLayout Spacing="16" Padding="0,6,0,10">
 
@@ -183,7 +359,6 @@
                                HorizontalTextAlignment="Center" />
 
                         <Grid ColumnDefinitions="*, 1, *" ColumnSpacing="10" Margin="0,4">
-                            <!-- Kolumna Dystansu -->
                             <VerticalStackLayout Grid.Column="0" Spacing="4" HorizontalOptions="Center">
                                 <Label Text="🚶 DYSTANS" FontSize="12" FontAttributes="Bold" TextColor="{DynamicResource SecondaryTextColor}" HorizontalTextAlignment="Center" />
                                 <Label Text="{Binding PeriodDistanceText}" FontSize="{DynamicResource FontLarge}" FontAttributes="Bold" TextColor="#0F766E" HorizontalTextAlignment="Center" />
@@ -191,7 +366,6 @@
 
                             <BoxView Grid.Column="1" WidthRequest="1" Color="{DynamicResource CardBorderColor}" />
 
-                            <!-- Kolumna Czasu -->
                             <VerticalStackLayout Grid.Column="2" Spacing="4" HorizontalOptions="Center">
                                 <Label Text="⏱️ ŁĄCZNY CZAS" FontSize="12" FontAttributes="Bold" TextColor="{DynamicResource SecondaryTextColor}" HorizontalTextAlignment="Center" />
                                 <Label Text="{Binding PeriodDurationText}" FontSize="{DynamicResource FontLarge}" FontAttributes="Bold" TextColor="{DynamicResource PrimaryTextColor}" HorizontalTextAlignment="Center" />
@@ -218,7 +392,6 @@
                                CharacterSpacing="1" 
                                TextColor="{DynamicResource SecondaryTextColor}" />
 
-                        <!-- Dzisiaj -->
                         <Grid ColumnDefinitions="*, Auto">
                             <Label Grid.Column="0" Text="Dzisiaj" FontSize="{DynamicResource FontBody}" FontAttributes="Bold" TextColor="{DynamicResource PrimaryTextColor}" VerticalOptions="Center" />
                             <VerticalStackLayout Grid.Column="1" HorizontalOptions="End">
@@ -228,7 +401,6 @@
                         </Grid>
                         <BoxView HeightRequest="1" Color="{DynamicResource CardBorderColor}" />
 
-                        <!-- Ten tydzień -->
                         <Grid ColumnDefinitions="*, Auto">
                             <Label Grid.Column="0" Text="Ten tydzień" FontSize="{DynamicResource FontBody}" FontAttributes="Bold" TextColor="{DynamicResource PrimaryTextColor}" VerticalOptions="Center" />
                             <VerticalStackLayout Grid.Column="1" HorizontalOptions="End">
@@ -238,7 +410,6 @@
                         </Grid>
                         <BoxView HeightRequest="1" Color="{DynamicResource CardBorderColor}" />
 
-                        <!-- Ten miesiąc -->
                         <Grid ColumnDefinitions="*, Auto">
                             <Label Grid.Column="0" Text="Ten miesiąc" FontSize="{DynamicResource FontBody}" FontAttributes="Bold" TextColor="{DynamicResource PrimaryTextColor}" VerticalOptions="Center" />
                             <VerticalStackLayout Grid.Column="1" HorizontalOptions="End">
@@ -248,7 +419,6 @@
                         </Grid>
                         <BoxView HeightRequest="1" Color="{DynamicResource CardBorderColor}" />
 
-                        <!-- Ten rok -->
                         <Grid ColumnDefinitions="*, Auto">
                             <Label Grid.Column="0" Text="Ten rok" FontSize="{DynamicResource FontBody}" FontAttributes="Bold" TextColor="{DynamicResource PrimaryTextColor}" VerticalOptions="Center" />
                             <VerticalStackLayout Grid.Column="1" HorizontalOptions="End">

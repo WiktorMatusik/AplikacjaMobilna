@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using AplikacjaMobilna.Models;
 using AplikacjaMobilna.PageModels;
 
 namespace AplikacjaMobilna.Pages;
@@ -17,6 +18,7 @@ public partial class WalkPage : ContentPage
 
         _viewModel.LocationUpdated += OnLocationUpdated;
         _viewModel.WalkReset += OnWalkReset;
+        _viewModel.RouteHistoryRequested += OnRouteHistoryRequested;
     }
 
     protected override async void OnAppearing()
@@ -28,6 +30,8 @@ public partial class WalkPage : ContentPage
             _isMapLoaded = true;
             await InitializeMapAsync();
         }
+
+        await _viewModel.LoadCalendarAsync();
     }
 
     private async Task InitializeMapAsync()
@@ -91,6 +95,21 @@ public partial class WalkPage : ContentPage
         });
     }
 
+    private void OnRouteHistoryRequested(List<WalkRoutePoint> points, string title)
+    {
+        MainThread.BeginInvokeOnMainThread(async () =>
+        {
+            try
+            {
+                var coords = points.Select(p => new[] { p.Lat, p.Lon }).ToList();
+                string json = JsonSerializer.Serialize(coords);
+                string safeTitle = JsonSerializer.Serialize(title);
+                await WalkMapWebView.EvaluateJavaScriptAsync($"showHistoricalRoute({json}, {safeTitle});");
+            }
+            catch { }
+        });
+    }
+
     private static string GenerateWalkMapHtml(double lat, double lon, string initialCoordsJson)
     {
         string latStr = lat.ToString(CultureInfo.InvariantCulture);
@@ -120,14 +139,12 @@ public partial class WalkPage : ContentPage
             attribution: 'Tiles © Esri'
         }}).addTo(map);
 
-        // Linia przebytej trasy
         var routeLine = L.polyline(initialPoints, {{
             color: '#0F766E',
             weight: 6,
             opacity: 0.85
         }}).addTo(map);
 
-        // Marker aktualnej pozycji seniora
         var currentMarker = L.circleMarker(startCenter, {{
             color: '#FFFFFF',
             weight: 3,
@@ -136,8 +153,9 @@ public partial class WalkPage : ContentPage
             radius: 9
         }}).addTo(map).bindPopup('Twoja obecna pozycja');
 
-        // Marker punktu startowego (jeśli trasa już istnieje)
         var startMarker = null;
+        var endMarker = null;
+
         if (initialPoints.length > 0) {{
             startMarker = L.circleMarker(initialPoints[0], {{
                 color: '#166534',
@@ -171,6 +189,35 @@ public partial class WalkPage : ContentPage
                 map.removeLayer(startMarker);
                 startMarker = null;
             }}
+            if (endMarker) {{
+                map.removeLayer(endMarker);
+                endMarker = null;
+            }}
+        }}
+
+        function showHistoricalRoute(points, label) {{
+            resetRoute();
+            if (!points || points.length === 0) return;
+
+            routeLine.setLatLngs(points);
+
+            startMarker = L.circleMarker(points[0], {{
+                color: '#166534',
+                fillColor: '#22C55E',
+                fillOpacity: 0.95,
+                radius: 8
+            }}).addTo(map).bindPopup('Start: ' + label);
+
+            var lastPt = points[points.length - 1];
+            endMarker = L.circleMarker(lastPt, {{
+                color: '#991B1B',
+                fillColor: '#EF4444',
+                fillOpacity: 0.95,
+                radius: 8
+            }}).addTo(map).bindPopup('Koniec: ' + label);
+
+            var bounds = L.latLngBounds(points);
+            map.fitBounds(bounds, {{ padding: [30, 30] }});
         }}
     </script>
 </body>

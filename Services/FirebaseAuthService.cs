@@ -2,6 +2,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using AplikacjaMobilna.Models;
 using Firebase.Auth;
 using Firebase.Auth.Providers;
 using Firebase.Auth.Repository;
@@ -15,6 +16,15 @@ public record CaregiverLinkRequest(string CaregiverKey, string CaregiverUsername
 public record SeniorLiveLocation(double Latitude, double Longitude, DateTime UpdatedAtUtc);
 public record SeniorWalkSummary(double TotalDistanceKm, int TotalDurationSeconds, DateTime UpdatedAtUtc);
 public record SeniorFallAlert(string Username, DateTime CreatedAtUtc, string AlertType = "FALL");
+
+public record SeniorWalkCloudEntry(
+    string WalkId,
+    DateTime StartTimeUtc,
+    DateTime? EndTimeUtc,
+    double DistanceKm,
+    int DurationSeconds,
+    List<WalkRoutePoint> RoutePoints,
+    bool IsCompleted);
 
 public static class FirebaseAuthService
 {
@@ -616,6 +626,79 @@ public static class FirebaseAuthService
         }
     }
 
+    public static async Task PublishSeniorWalkRecordAsync(
+        string walkSessionId,
+        DateTime startTimeLocal,
+        DateTime? endTimeLocal,
+        double distanceKm,
+        int durationSeconds,
+        List<WalkRoutePoint> routePoints,
+        bool isCompleted)
+    {
+        try
+        {
+            if (!string.Equals(CurrentRole, "Senior", StringComparison.OrdinalIgnoreCase) ||
+                string.IsNullOrWhiteSpace(CurrentUid) ||
+                string.IsNullOrWhiteSpace(walkSessionId))
+                return;
+
+            var db = GetDatabaseClient();
+            if (db == null)
+                return;
+
+            await db.Child("WalkHistory")
+                .Child(CurrentUserKey)
+                .Child(SanitizeKey(walkSessionId))
+                .PutAsync(new WalkHistoryDto
+                {
+                    StartTimeUtc = startTimeLocal.ToUniversalTime(),
+                    EndTimeUtc = endTimeLocal?.ToUniversalTime(),
+                    DistanceKm = distanceKm,
+                    DurationSeconds = durationSeconds,
+                    RoutePoints = routePoints ?? new List<WalkRoutePoint>(),
+                    IsCompleted = isCompleted
+                });
+        }
+        catch
+        {
+            // Ignorujemy błąd chmury w trybie offline
+        }
+    }
+
+    public static async Task<List<SeniorWalkCloudEntry>> GetSeniorWalkHistoryAsync(string seniorKey)
+    {
+        var result = new List<SeniorWalkCloudEntry>();
+        try
+        {
+            var db = GetDatabaseClient();
+            if (db == null)
+                return result;
+
+            string safeSenior = SanitizeKey(seniorKey);
+            var items = await db.Child("WalkHistory").Child(safeSenior).OnceAsync<WalkHistoryDto>();
+            foreach (var item in items)
+            {
+                if (item.Object == null)
+                    continue;
+
+                result.Add(new SeniorWalkCloudEntry(
+                    item.Key,
+                    item.Object.StartTimeUtc,
+                    item.Object.EndTimeUtc,
+                    item.Object.DistanceKm,
+                    item.Object.DurationSeconds,
+                    item.Object.RoutePoints ?? new List<WalkRoutePoint>(),
+                    item.Object.IsCompleted));
+            }
+        }
+        catch
+        {
+            // Zwracamy pustą listę przy braku sieci lub uprawnień
+        }
+
+        return result;
+    }
+
     public static void Logout()
     {
         try
@@ -703,6 +786,16 @@ public static class FirebaseAuthService
         public double TotalDistanceKm { get; set; }
         public int TotalDurationSeconds { get; set; }
         public DateTime UpdatedAtUtc { get; set; }
+    }
+
+    private sealed class WalkHistoryDto
+    {
+        public DateTime StartTimeUtc { get; set; }
+        public DateTime? EndTimeUtc { get; set; }
+        public double DistanceKm { get; set; }
+        public int DurationSeconds { get; set; }
+        public List<WalkRoutePoint>? RoutePoints { get; set; }
+        public bool IsCompleted { get; set; }
     }
 
     private sealed class FallAlertDto

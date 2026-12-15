@@ -1,9 +1,27 @@
-﻿namespace AplikacjaMobilna.Services;
+﻿using Microsoft.Maui.ApplicationModel;
+
+namespace AplikacjaMobilna.Services;
 
 public static class ThemeService
 {
     private const string DarkModeKey = "IsDarkMode";
-    private const string FontScaleKey = "FontScale"; 
+    private const string AutoBrightnessKey = "AutoBrightnessTheme";
+    private const string FontScaleKey = "FontScale";
+
+    // Progi z histerezą (lx): poniżej 25 lx -> ciemny, powyżej 80 lx -> jasny
+    private const float DarkThresholdLux = 25f;
+    private const float LightThresholdLux = 80f;
+
+    public static event Action? ThemeSettingsChanged;
+
+    public static float? LastLux { get; private set; }
+    public static bool IsLightSensorAvailable { get; private set; } = true;
+
+#if ANDROID
+    private static Android.Hardware.SensorManager? _sensorManager;
+    private static Android.Hardware.Sensor? _lightSensor;
+    private static LightSensorListener? _sensorListener;
+#endif
 
     public static bool IsDarkMode
     {
@@ -12,6 +30,25 @@ public static class ThemeService
         {
             Preferences.Default.Set(DarkModeKey, value);
             ApplyTheme();
+            ThemeSettingsChanged?.Invoke();
+        }
+    }
+
+    public static bool AutoBrightnessTheme
+    {
+        get => Preferences.Default.Get(AutoBrightnessKey, false);
+        set
+        {
+            Preferences.Default.Set(AutoBrightnessKey, value);
+            if (value)
+            {
+                StartAmbientLightMonitoring();
+            }
+            else
+            {
+                StopAmbientLightMonitoring();
+            }
+            ThemeSettingsChanged?.Invoke();
         }
     }
 
@@ -23,6 +60,95 @@ public static class ThemeService
             Preferences.Default.Set(FontScaleKey, value);
             ApplyTheme();
         }
+    }
+
+    public static void SetManualDarkMode(bool darkMode)
+    {
+        if (AutoBrightnessTheme)
+        {
+            Preferences.Default.Set(AutoBrightnessKey, false);
+            StopAmbientLightMonitoring();
+        }
+
+        IsDarkMode = darkMode;
+    }
+
+    public static void UpdateAmbientLightLux(float lux)
+    {
+        if (float.IsNaN(lux) || lux < 0f)
+            return;
+
+        LastLux = lux;
+        IsLightSensorAvailable = true;
+
+        if (!AutoBrightnessTheme)
+            return;
+
+        bool? targetDark = null;
+        if (lux < DarkThresholdLux)
+            targetDark = true;
+        else if (lux >= LightThresholdLux)
+            targetDark = false;
+
+        if (targetDark.HasValue && targetDark.Value != IsDarkMode)
+        {
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                Preferences.Default.Set(DarkModeKey, targetDark.Value);
+                ApplyTheme();
+                ThemeSettingsChanged?.Invoke();
+            });
+        }
+        else
+        {
+            MainThread.BeginInvokeOnMainThread(() => ThemeSettingsChanged?.Invoke());
+        }
+    }
+
+    public static void StartAmbientLightMonitoring()
+    {
+        if (!AutoBrightnessTheme)
+            return;
+
+#if ANDROID
+        try
+        {
+            var context = Android.App.Application.Context;
+            _sensorManager ??= context.GetSystemService(Android.Content.Context.SensorService) as Android.Hardware.SensorManager;
+            _lightSensor ??= _sensorManager?.GetDefaultSensor(Android.Hardware.SensorType.Light);
+
+            if (_sensorManager == null || _lightSensor == null)
+            {
+                IsLightSensorAvailable = false;
+                ThemeSettingsChanged?.Invoke();
+                return;
+            }
+
+            IsLightSensorAvailable = true;
+            _sensorListener ??= new LightSensorListener();
+            _sensorManager.RegisterListener(_sensorListener, _lightSensor, Android.Hardware.SensorDelay.Normal);
+        }
+        catch
+        {
+            IsLightSensorAvailable = false;
+        }
+#else
+        IsLightSensorAvailable = false;
+#endif
+    }
+
+    public static void StopAmbientLightMonitoring()
+    {
+#if ANDROID
+        try
+        {
+            if (_sensorManager != null && _sensorListener != null)
+            {
+                _sensorManager.UnregisterListener(_sensorListener);
+            }
+        }
+        catch { }
+#endif
     }
 
     public static void ApplyTheme()
@@ -57,4 +183,21 @@ public static class ThemeService
         resources["FontTitle"] = 26.0 * scale;
         resources["FontHero"] = 38.0 * scale;
     }
+
+#if ANDROID
+    private sealed class LightSensorListener : Java.Lang.Object, Android.Hardware.ISensorEventListener
+    {
+        public void OnAccuracyChanged(Android.Hardware.Sensor? sensor, Android.Hardware.SensorStatus accuracy)
+        {
+        }
+
+        public void OnSensorChanged(Android.Hardware.SensorEvent? e)
+        {
+            if (e?.Sensor?.Type == Android.Hardware.SensorType.Light && e.Values is { Count: > 0 })
+            {
+                UpdateAmbientLightLux(e.Values[0]);
+            }
+        }
+    }
+#endif
 }

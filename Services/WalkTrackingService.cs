@@ -1,8 +1,12 @@
-﻿namespace AplikacjaMobilna.Services;
+﻿using AplikacjaMobilna.Models;
+
+namespace AplikacjaMobilna.Services;
 
 public static class WalkTrackingService
 {
     private const string DistanceKey = "SavedWalkDistanceKm";
+    private const string SessionIdKey = "ActiveWalkSessionId";
+    private const string StartTimeKey = "ActiveWalkStartTimeTicks";
     private static readonly LocalDatabaseService _dbService = new();
 
     public static event Action<double>? DistanceChanged;
@@ -14,10 +18,14 @@ public static class WalkTrackingService
     public static bool IsWalking { get; private set; }
     public static TimeSpan ElapsedTime { get; private set; } = TimeSpan.Zero;
     public static List<Location> RoutePoints { get; } = new();
+    public static List<WalkRoutePoint> DetailedRoutePoints { get; } = new();
     public static string CurrentStatus { get; private set; } = "GPS aktywny i gotowy";
 
     private static Location? _lastLocation;
     private static int _unsavedSeconds = 0;
+    private static int? _activeWalkRecordId;
+    private static string _activeWalkSessionId = string.Empty;
+    private static DateTime _walkStartTime = DateTime.Now;
     private static CancellationTokenSource? _timerCts;
     private static CancellationTokenSource? _gpsCts;
 
@@ -59,9 +67,31 @@ public static class WalkTrackingService
         Platforms.Android.WalkForegroundService.StartService();
 #endif
 
+        if (string.IsNullOrWhiteSpace(_activeWalkSessionId))
+        {
+            string storedSession = Preferences.Default.Get(SessionIdKey, string.Empty);
+            long storedTicks = Preferences.Default.Get(StartTimeKey, 0L);
+
+            if (!string.IsNullOrWhiteSpace(storedSession) && storedTicks > 0 && ElapsedTime > TimeSpan.Zero)
+            {
+                _activeWalkSessionId = storedSession;
+                _walkStartTime = new DateTime(storedTicks, DateTimeKind.Local);
+            }
+            else
+            {
+                _activeWalkSessionId = Guid.NewGuid().ToString("N");
+                _walkStartTime = DateTime.Now;
+                DetailedRoutePoints.Clear();
+                Preferences.Default.Set(SessionIdKey, _activeWalkSessionId);
+                Preferences.Default.Set(StartTimeKey, _walkStartTime.Ticks);
+            }
+        }
+
         IsWalking = true;
         _lastLocation = RoutePoints.LastOrDefault();
         UpdateStatus("Spacer w toku (działa w tle)...");
+
+        await SaveCurrentWalkRecordAsync(isCompleted: false);
 
         StartTimerLoop();
         StartGpsLoop();
@@ -80,6 +110,7 @@ public static class WalkTrackingService
 #endif
 
         await FlushUnsavedDurationAsync();
+        await SaveCurrentWalkRecordAsync(isCompleted: false);
         UpdateStatus("Spacer wstrzymany");
     }
 
@@ -93,16 +124,59 @@ public static class WalkTrackingService
 #endif
 
         await FlushUnsavedDurationAsync();
+        await SaveCurrentWalkRecordAsync(isCompleted: true, endTime: DateTime.Now);
 
         ElapsedTime = TimeSpan.Zero;
         _unsavedSeconds = 0;
         _lastLocation = null;
+        _activeWalkRecordId = null;
+        _activeWalkSessionId = string.Empty;
+        Preferences.Default.Remove(SessionIdKey);
+        Preferences.Default.Remove(StartTimeKey);
         RoutePoints.Clear();
+        DetailedRoutePoints.Clear();
         TotalDistanceKm = 0.0;
 
         TimeChanged?.Invoke(ElapsedTime);
         UpdateStatus("GPS aktywny i gotowy");
         WalkReset?.Invoke();
+    }
+
+    private static async Task SaveCurrentWalkRecordAsync(bool isCompleted, DateTime? endTime = null)
+    {
+        try
+        {
+            string currentUser = LocalDatabaseService.CurrentUsername ?? "admin";
+            int totalSeconds = (int)ElapsedTime.TotalSeconds;
+
+            if (totalSeconds <= 0 && TotalDistanceKm <= 0 && DetailedRoutePoints.Count == 0 && !isCompleted)
+                return;
+
+            var pointsCopy = DetailedRoutePoints.ToList();
+
+            _activeWalkRecordId = await _dbService.StartOrUpdateWalkRecordAsync(
+                _activeWalkRecordId,
+                currentUser,
+                _walkStartTime,
+                TotalDistanceKm,
+                totalSeconds,
+                pointsCopy,
+                isCompleted,
+                endTime);
+
+            if (!string.IsNullOrWhiteSpace(_activeWalkSessionId))
+            {
+                _ = FirebaseAuthService.PublishSeniorWalkRecordAsync(
+                    _activeWalkSessionId,
+                    _walkStartTime,
+                    endTime,
+                    TotalDistanceKm,
+                    totalSeconds,
+                    pointsCopy,
+                    isCompleted);
+            }
+        }
+        catch { }
     }
 
     private static void StartTimerLoop()
@@ -200,8 +274,10 @@ public static class WalkTrackingService
             if (_lastLocation == null)
             {
                 RoutePoints.Add(currentLocation);
+                DetailedRoutePoints.Add(new WalkRoutePoint(currentLocation.Latitude, currentLocation.Longitude, DateTime.Now));
                 _lastLocation = currentLocation;
                 addedPoint = true;
+                await SaveCurrentWalkRecordAsync(isCompleted: false);
             }
             else
             {
@@ -213,8 +289,10 @@ public static class WalkTrackingService
                     await _dbService.AddWalkSegmentAsync(currentUser, segmentKm);
 
                     RoutePoints.Add(currentLocation);
+                    DetailedRoutePoints.Add(new WalkRoutePoint(currentLocation.Latitude, currentLocation.Longitude, DateTime.Now));
                     _lastLocation = currentLocation;
                     addedPoint = true;
+                    await SaveCurrentWalkRecordAsync(isCompleted: false);
                 }
             }
 
@@ -241,6 +319,7 @@ public static class WalkTrackingService
             _unsavedSeconds = 0;
             string currentUser = LocalDatabaseService.CurrentUsername ?? "admin";
             await _dbService.AddWalkDurationAsync(currentUser, toSave);
+            await SaveCurrentWalkRecordAsync(isCompleted: !IsWalking);
 
             // Wysyłka łącznego czasu i dystansu spacerów seniora do chmury
             var summary = await LocalDatabaseService.GetTotalWalkSummaryForUserAsync(currentUser);

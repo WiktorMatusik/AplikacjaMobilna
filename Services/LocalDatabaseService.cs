@@ -24,6 +24,7 @@ public class LocalDatabaseService
         _database = new SQLiteAsyncConnection(dbPath);
         await _database.CreateTableAsync<User>();
         await _database.CreateTableAsync<WalkEntry>();
+        await _database.CreateTableAsync<WalkRecord>();
         await _database.CreateTableAsync<CaregiverSeniorLink>();
     }
 
@@ -216,6 +217,88 @@ public class LocalDatabaseService
 
     public Task<(double DistanceKm, int DurationSeconds)> GetWalkStatsForPeriodAsync(string username, string period)
         => GetWalkStatsAsync(username, period);
+
+    // --- Historia pojedynczych spacerów i trasy ---
+
+    public async Task<int> StartOrUpdateWalkRecordAsync(
+        int? existingId,
+        string username,
+        DateTime startTime,
+        double distanceKm,
+        int durationSeconds,
+        List<WalkRoutePoint> routePoints,
+        bool isCompleted,
+        DateTime? endTime = null)
+    {
+        await InitAsync();
+        string cleanUser = string.IsNullOrWhiteSpace(username) ? "admin" : username.Trim();
+
+        if (existingId.HasValue && existingId.Value > 0)
+        {
+            var existing = await _database!.Table<WalkRecord>()
+                .Where(r => r.Id == existingId.Value)
+                .FirstOrDefaultAsync();
+
+            if (existing != null)
+            {
+                existing.DistanceKm = distanceKm;
+                existing.DurationSeconds = durationSeconds;
+                existing.RoutePoints = routePoints;
+                existing.IsCompleted = isCompleted;
+                if (endTime.HasValue)
+                    existing.EndTime = endTime.Value;
+
+                await _database.UpdateAsync(existing);
+                return existing.Id;
+            }
+        }
+
+        var record = new WalkRecord
+        {
+            Username = cleanUser,
+            WalkDate = startTime.Date,
+            StartTime = startTime,
+            EndTime = endTime,
+            DistanceKm = distanceKm,
+            DurationSeconds = durationSeconds,
+            RoutePoints = routePoints,
+            IsCompleted = isCompleted
+        };
+
+        await _database.InsertAsync(record);
+        return record.Id;
+    }
+
+    public async Task<List<WalkRecord>> GetWalkRecordsForDateAsync(string username, DateTime date)
+    {
+        await InitAsync();
+        string cleanUser = string.IsNullOrWhiteSpace(username) ? "admin" : username.Trim();
+        DateTime dayStart = date.Date;
+        DateTime dayEnd = dayStart.AddDays(1);
+
+        var rows = await _database!.Table<WalkRecord>()
+            .Where(r => r.Username == cleanUser && r.WalkDate >= dayStart && r.WalkDate < dayEnd)
+            .ToListAsync();
+
+        return rows.OrderByDescending(r => r.StartTime).ToList();
+    }
+
+    public async Task<HashSet<DateTime>> GetWalkDatesInMonthAsync(string username, int year, int month)
+    {
+        await InitAsync();
+        string cleanUser = string.IsNullOrWhiteSpace(username) ? "admin" : username.Trim();
+        DateTime monthStart = new(year, month, 1);
+        DateTime monthEnd = monthStart.AddMonths(1);
+
+        var rows = await _database!.Table<WalkRecord>()
+            .Where(r => r.Username == cleanUser && r.WalkDate >= monthStart && r.WalkDate < monthEnd)
+            .ToListAsync();
+
+        return rows
+            .Where(r => r.DistanceKm > 0 || r.DurationSeconds > 0 || r.RoutePoints.Count > 0)
+            .Select(r => r.WalkDate.Date)
+            .ToHashSet();
+    }
 
     public static async Task<List<User>> GetLocalSeniorsAsync()
     {

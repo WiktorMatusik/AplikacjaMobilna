@@ -15,29 +15,52 @@
                    TextColor="{DynamicResource PrimaryTextColor}" 
                    HorizontalTextAlignment="Center" />
 
-            <!-- Karta 1: Tryb nocny -->
+            <!-- Karta 1: Tryb nocny oraz automatyczna jasność otoczenia -->
             <Border BackgroundColor="{DynamicResource CardBackgroundColor}" 
                     Stroke="{DynamicResource CardBorderColor}" 
                     StrokeThickness="1" 
                     Padding="20" 
                     StrokeShape="RoundRectangle 20">
-                <Grid ColumnDefinitions="*, Auto" ColumnSpacing="12">
-                    <VerticalStackLayout Grid.Column="0" Spacing="4" VerticalOptions="Center">
-                        <Label Text="🌙 Tryb nocny" 
-                               FontSize="{DynamicResource FontMedium}" 
-                               FontAttributes="Bold" 
-                               TextColor="{DynamicResource PrimaryTextColor}" />
-                        <Label Text="Biały tekst na czarnym tle (wysoki kontrast)" 
-                               FontSize="{DynamicResource FontSmall}" 
-                               TextColor="{DynamicResource SecondaryTextColor}" />
-                    </VerticalStackLayout>
+                <VerticalStackLayout Spacing="16">
+                    <Grid ColumnDefinitions="*, Auto" ColumnSpacing="12">
+                        <VerticalStackLayout Grid.Column="0" Spacing="4" VerticalOptions="Center">
+                            <Label Text="🌙 Tryb nocny" 
+                                   FontSize="{DynamicResource FontMedium}" 
+                                   FontAttributes="Bold" 
+                                   TextColor="{DynamicResource PrimaryTextColor}" />
+                            <Label Text="Biały tekst na czarnym tle (wysoki kontrast)" 
+                                   FontSize="{DynamicResource FontSmall}" 
+                                   TextColor="{DynamicResource SecondaryTextColor}" />
+                        </VerticalStackLayout>
 
-                    <Switch Grid.Column="1" 
-                            x:Name="DarkModeSwitch" 
-                            Toggled="OnDarkModeToggled"
-                            OnColor="#0F766E"
-                            VerticalOptions="Center" />
-                </Grid>
+                        <Switch Grid.Column="1" 
+                                x:Name="DarkModeSwitch" 
+                                Toggled="OnDarkModeToggled"
+                                OnColor="#0F766E"
+                                VerticalOptions="Center" />
+                    </Grid>
+
+                    <BoxView HeightRequest="1" Color="{DynamicResource CardBorderColor}" />
+
+                    <Grid ColumnDefinitions="*, Auto" ColumnSpacing="12">
+                        <VerticalStackLayout Grid.Column="0" Spacing="4" VerticalOptions="Center">
+                            <Label Text="☀️ Automatyczna jasność" 
+                                   FontSize="{DynamicResource FontMedium}" 
+                                   FontAttributes="Bold" 
+                                   TextColor="{DynamicResource PrimaryTextColor}" />
+                            <Label x:Name="AutoBrightnessStatusLabel"
+                                   Text="Jasno = tryb dzienny, ciemno = tryb nocny" 
+                                   FontSize="{DynamicResource FontSmall}" 
+                                   TextColor="{DynamicResource SecondaryTextColor}" />
+                        </VerticalStackLayout>
+
+                        <Switch Grid.Column="1" 
+                                x:Name="AutoBrightnessSwitch" 
+                                Toggled="OnAutoBrightnessToggled"
+                                OnColor="#0F766E"
+                                VerticalOptions="Center" />
+                    </Grid>
+                </VerticalStackLayout>
             </Border>
 
             <!-- Karta 2: Wielkość czcionki -->

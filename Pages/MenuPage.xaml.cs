@@ -14,9 +14,46 @@ public partial class MenuPage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        ThemeService.ThemeSettingsChanged += OnThemeSettingsChanged;
+        RefreshUiState();
+    }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        ThemeService.ThemeSettingsChanged -= OnThemeSettingsChanged;
+    }
+
+    private void OnThemeSettingsChanged()
+    {
+        MainThread.BeginInvokeOnMainThread(RefreshUiState);
+    }
+
+    private void RefreshUiState()
+    {
         _isInitializing = true;
 
         DarkModeSwitch.IsToggled = ThemeService.IsDarkMode;
+        AutoBrightnessSwitch.IsToggled = ThemeService.AutoBrightnessTheme;
+
+        if (!ThemeService.AutoBrightnessTheme)
+        {
+            AutoBrightnessStatusLabel.Text = "Jasno = tryb dzienny, ciemno = tryb nocny";
+        }
+        else if (!ThemeService.IsLightSensorAvailable)
+        {
+            AutoBrightnessStatusLabel.Text = "Brak czujnika światła otoczenia na tym urządzeniu";
+        }
+        else if (ThemeService.LastLux.HasValue)
+        {
+            string modeName = ThemeService.IsDarkMode ? "nocny" : "dzienny";
+            AutoBrightnessStatusLabel.Text = $"Aktywny ({ThemeService.LastLux.Value:0} lx → tryb {modeName})";
+        }
+        else
+        {
+            AutoBrightnessStatusLabel.Text = "Oczekiwanie na odczyt z czujnika światła...";
+        }
+
         string user = LocalDatabaseService.CurrentUsername ?? "admin";
         LoggedUserLabel.Text = $"Zalogowano jako: {user}";
         UpdateFontButtonsVisual();
@@ -27,8 +64,15 @@ public partial class MenuPage : ContentPage
     private void OnDarkModeToggled(object? sender, ToggledEventArgs e)
     {
         if (_isInitializing) return;
-        ThemeService.IsDarkMode = e.Value;
-        UpdateFontButtonsVisual();
+        ThemeService.SetManualDarkMode(e.Value);
+        RefreshUiState();
+    }
+
+    private void OnAutoBrightnessToggled(object? sender, ToggledEventArgs e)
+    {
+        if (_isInitializing) return;
+        ThemeService.AutoBrightnessTheme = e.Value;
+        RefreshUiState();
     }
 
     private void OnFontNormalClicked(object? sender, EventArgs e)

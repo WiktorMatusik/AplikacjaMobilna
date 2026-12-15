@@ -1,4 +1,6 @@
 ﻿using System.Globalization;
+using System.Text.Json;
+using AplikacjaMobilna.Models;
 using AplikacjaMobilna.PageModels;
 
 namespace AplikacjaMobilna.Pages;
@@ -14,6 +16,7 @@ public partial class CaregiverPage : ContentPage
         _viewModel = new CaregiverPageViewModel();
         BindingContext = _viewModel;
         _viewModel.SeniorLocationLoaded += OnSeniorLocationLoaded;
+        _viewModel.SeniorWalkRouteRequested += OnSeniorWalkRouteRequested;
         InitMap();
     }
 
@@ -56,6 +59,9 @@ public partial class CaregiverPage : ContentPage
       maxZoom: 19
   }).addTo(map);
   var marker = null;
+  var routeLine = L.polyline([], { color: '#0F766E', weight: 5, opacity: 0.9 }).addTo(map);
+  var startMarker = null;
+  var endMarker = null;
 
   function setSeniorMarker(lat, lon, label) {
       map.setView([lat, lon], 16);
@@ -64,6 +70,26 @@ public partial class CaregiverPage : ContentPage
       } else {
           marker = L.marker([lat, lon]).addTo(map).bindPopup(label).openPopup();
       }
+  }
+
+  function showSeniorRoute(points, label) {
+      routeLine.setLatLngs([]);
+      if (startMarker) { map.removeLayer(startMarker); startMarker = null; }
+      if (endMarker) { map.removeLayer(endMarker); endMarker = null; }
+
+      if (!points || points.length === 0) return;
+
+      routeLine.setLatLngs(points);
+      startMarker = L.circleMarker(points[0], {
+          color: '#166534', fillColor: '#22C55E', fillOpacity: 0.95, radius: 7
+      }).addTo(map).bindPopup('Start: ' + label);
+
+      var lastPt = points[points.length - 1];
+      endMarker = L.circleMarker(lastPt, {
+          color: '#991B1B', fillColor: '#EF4444', fillOpacity: 0.95, radius: 7
+      }).addTo(map).bindPopup('Koniec: ' + label);
+
+      map.fitBounds(L.latLngBounds(points), { padding: [25, 25] });
   }
 </script>
 </body>
@@ -83,6 +109,20 @@ public partial class CaregiverPage : ContentPage
     private void OnSeniorLocationLoaded(object? sender, (double Lat, double Lon, string Label) data)
     {
         MainThread.BeginInvokeOnMainThread(() => UpdateMarker(data.Lat, data.Lon, data.Label));
+    }
+
+    private void OnSeniorWalkRouteRequested(List<WalkRoutePoint> points, string label)
+    {
+        MainThread.BeginInvokeOnMainThread(async () =>
+        {
+            if (!_mapReady)
+                return;
+
+            var coords = points.Select(p => new[] { p.Lat, p.Lon }).ToList();
+            string json = JsonSerializer.Serialize(coords);
+            string safeLabel = JsonSerializer.Serialize(label);
+            await SeniorMapWebView.EvaluateJavaScriptAsync($"showSeniorRoute({json}, {safeLabel});");
+        });
     }
 
     private void UpdateMarker(double lat, double lon, string label)

@@ -1,9 +1,46 @@
-﻿using System.Globalization;
+﻿using System.Collections.ObjectModel;
+using System.Globalization;
+using AplikacjaMobilna.Models;
 using AplikacjaMobilna.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
 namespace AplikacjaMobilna.PageModels;
+
+public partial class CalendarDayItem : ObservableObject
+{
+    public DateTime Date { get; init; }
+    public string DayNumberText => Date.Day.ToString();
+    public bool IsCurrentMonth { get; init; }
+    public bool HasWalks { get; init; }
+    public bool IsToday { get; init; }
+
+    [ObservableProperty] private bool _isSelected;
+
+    public Color BackgroundColor => IsSelected
+        ? Color.FromArgb("#0F766E")
+        : HasWalks
+            ? Color.FromArgb("#CCFBF1")
+            : Colors.Transparent;
+
+    public Color TextColor => IsSelected
+        ? Colors.White
+        : !IsCurrentMonth
+            ? Color.FromArgb("#94A3B8")
+            : HasWalks
+                ? Color.FromArgb("#0F766E")
+                : (ThemeService.IsDarkMode ? Colors.White : Color.FromArgb("#1E293B"));
+
+    public Color BorderColor => IsToday
+        ? Color.FromArgb("#0F766E")
+        : Colors.Transparent;
+
+    partial void OnIsSelectedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(BackgroundColor));
+        OnPropertyChanged(nameof(TextColor));
+    }
+}
 
 public partial class WalkPageViewModel : ObservableObject, IDisposable
 {
@@ -12,11 +49,26 @@ public partial class WalkPageViewModel : ObservableObject, IDisposable
 
     // --- Zakładki ---
     [ObservableProperty] private bool _isMapTabVisible = true;
+    [ObservableProperty] private bool _isCalendarTabVisible = false;
     [ObservableProperty] private bool _isStatsTabVisible = false;
+
     [ObservableProperty] private Color _mapTabBgColor = Color.FromArgb("#0F766E");
     [ObservableProperty] private Color _mapTabTextColor = Colors.White;
+    [ObservableProperty] private Color _calendarTabBgColor = Colors.Transparent;
+    [ObservableProperty] private Color _calendarTabTextColor = Color.FromArgb("#64748B");
     [ObservableProperty] private Color _statsTabBgColor = Colors.Transparent;
     [ObservableProperty] private Color _statsTabTextColor = Color.FromArgb("#64748B");
+
+    // --- Kalendarz i historia spacerów ---
+    [ObservableProperty] private DateTime _currentMonth = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    [ObservableProperty] private DateTime _selectedDate = DateTime.Today;
+    [ObservableProperty] private string _currentMonthTitle = string.Empty;
+    [ObservableProperty] private string _selectedDayTitle = string.Empty;
+    [ObservableProperty] private string _selectedDaySummaryText = string.Empty;
+    [ObservableProperty] private bool _hasNoWalksOnSelectedDay = true;
+
+    public ObservableCollection<CalendarDayItem> CalendarDays { get; } = new();
+    public ObservableCollection<WalkRecord> DayWalks { get; } = new();
 
     // --- Statystyki ---
     [ObservableProperty] private string _selectedPeriod = "Dzień";
@@ -54,6 +106,7 @@ public partial class WalkPageViewModel : ObservableObject, IDisposable
 
     public event Action<double, double, bool>? LocationUpdated;
     public event Action? WalkReset;
+    public event Action<List<WalkRoutePoint>, string>? RouteHistoryRequested;
     public List<Location> RoutePoints => WalkTrackingService.RoutePoints;
 
     public WalkPageViewModel()
@@ -65,6 +118,7 @@ public partial class WalkPageViewModel : ObservableObject, IDisposable
         WalkTrackingService.WalkReset += OnServiceWalkReset;
 
         _ = RefreshStatisticsAsync();
+        _ = LoadCalendarAsync();
     }
 
     private void OnDistanceChanged(double km) =>
@@ -80,7 +134,11 @@ public partial class WalkPageViewModel : ObservableObject, IDisposable
         LocationUpdated?.Invoke(lat, lon, add);
 
     private void OnServiceWalkReset() =>
-        WalkReset?.Invoke();
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            WalkReset?.Invoke();
+            _ = LoadCalendarAsync();
+        });
 
     [RelayCommand]
     private async Task ToggleWalk()
@@ -96,6 +154,7 @@ public partial class WalkPageViewModel : ObservableObject, IDisposable
             await WalkTrackingService.PauseWalkAsync();
             ActionButtonText = "▶ WZNÓW SPACER";
         }
+        await LoadCalendarAsync();
     }
 
     [RelayCommand]
@@ -113,6 +172,7 @@ public partial class WalkPageViewModel : ObservableObject, IDisposable
         await WalkTrackingService.FinishAndResetWalkAsync();
         ActionButtonText = "▶ ROZPOCZNIJ SPACER";
         await RefreshStatisticsAsync();
+        await LoadCalendarAsync();
     }
 
     [RelayCommand]
@@ -122,31 +182,176 @@ public partial class WalkPageViewModel : ObservableObject, IDisposable
             await Shell.Current.GoToAsync("..");
     }
 
-    // --- Zakładki i statystyki ---
+    // --- Zakładki ---
+
+    private void SetActiveTab(string tab)
+    {
+        Color inactiveText = ThemeService.IsDarkMode ? Color.FromArgb("#CCCCCC") : Color.FromArgb("#64748B");
+
+        IsMapTabVisible = tab == "Map";
+        IsCalendarTabVisible = tab == "Calendar";
+        IsStatsTabVisible = tab == "Stats";
+
+        MapTabBgColor = tab == "Map" ? Color.FromArgb("#0F766E") : Colors.Transparent;
+        MapTabTextColor = tab == "Map" ? Colors.White : inactiveText;
+
+        CalendarTabBgColor = tab == "Calendar" ? Color.FromArgb("#0F766E") : Colors.Transparent;
+        CalendarTabTextColor = tab == "Calendar" ? Colors.White : inactiveText;
+
+        StatsTabBgColor = tab == "Stats" ? Color.FromArgb("#0F766E") : Colors.Transparent;
+        StatsTabTextColor = tab == "Stats" ? Colors.White : inactiveText;
+    }
 
     [RelayCommand]
-    private void ShowMapTab()
+    private void ShowMapTab() => SetActiveTab("Map");
+
+    [RelayCommand]
+    private async Task ShowCalendarTabAsync()
     {
-        IsMapTabVisible = true;
-        IsStatsTabVisible = false;
-        MapTabBgColor = Color.FromArgb("#0F766E");
-        MapTabTextColor = Colors.White;
-        StatsTabBgColor = Colors.Transparent;
-        StatsTabTextColor = ThemeService.IsDarkMode ? Color.FromArgb("#CCCCCC") : Color.FromArgb("#64748B");
+        await WalkTrackingService.FlushUnsavedDurationAsync();
+        SetActiveTab("Calendar");
+        await LoadCalendarAsync();
     }
 
     [RelayCommand]
     private async Task ShowStatsTabAsync()
     {
         await WalkTrackingService.FlushUnsavedDurationAsync();
-        IsMapTabVisible = false;
-        IsStatsTabVisible = true;
-        StatsTabBgColor = Color.FromArgb("#0F766E");
-        StatsTabTextColor = Colors.White;
-        MapTabBgColor = Colors.Transparent;
-        MapTabTextColor = ThemeService.IsDarkMode ? Color.FromArgb("#CCCCCC") : Color.FromArgb("#64748B");
+        SetActiveTab("Stats");
         await RefreshStatisticsAsync();
     }
+
+    // --- Kalendarz ---
+
+    [RelayCommand]
+    private async Task PreviousMonthAsync()
+    {
+        CurrentMonth = CurrentMonth.AddMonths(-1);
+        await LoadCalendarAsync();
+    }
+
+    [RelayCommand]
+    private async Task NextMonthAsync()
+    {
+        CurrentMonth = CurrentMonth.AddMonths(1);
+        await LoadCalendarAsync();
+    }
+
+    [RelayCommand]
+    private async Task SelectDayAsync(CalendarDayItem? dayItem)
+    {
+        if (dayItem == null)
+            return;
+
+        SelectedDate = dayItem.Date.Date;
+
+        if (dayItem.Date.Year != CurrentMonth.Year || dayItem.Date.Month != CurrentMonth.Month)
+        {
+            CurrentMonth = new DateTime(dayItem.Date.Year, dayItem.Date.Month, 1);
+            await LoadCalendarAsync();
+            return;
+        }
+
+        foreach (var item in CalendarDays)
+            item.IsSelected = item.Date.Date == SelectedDate;
+
+        await LoadWalksForSelectedDateAsync();
+    }
+
+    [RelayCommand]
+    private async Task ShowWalkRouteAsync(WalkRecord? walk)
+    {
+        if (walk == null)
+            return;
+
+        var points = walk.RoutePoints;
+        if (points.Count == 0)
+        {
+            await Shell.Current.DisplayAlertAsync(
+                "Brak zapisanej trasy",
+                "Dla tego spaceru nie zapisano punktów GPS (np. brak sygnału lub zbyt krótki dystans).",
+                "OK");
+            return;
+        }
+
+        string title = $"Spacer {walk.WalkDate:dd.MM.yyyy} ({walk.TimeRangeText}) • {walk.DistanceKm:F2} km";
+        SetActiveTab("Map");
+        RouteHistoryRequested?.Invoke(points, title);
+    }
+
+    public async Task LoadCalendarAsync()
+    {
+        string user = LocalDatabaseService.CurrentUsername ?? "admin";
+        string monthLabel = CurrentMonth.ToString("MMMM yyyy", PolishCulture);
+        CurrentMonthTitle = char.ToUpper(monthLabel[0]) + monthLabel[1..];
+
+        HashSet<DateTime> activeDates = await _dbService.GetWalkDatesInMonthAsync(user, CurrentMonth.Year, CurrentMonth.Month);
+
+        DateTime firstOfMonth = new(CurrentMonth.Year, CurrentMonth.Month, 1);
+        int daysInMonth = DateTime.DaysInMonth(CurrentMonth.Year, CurrentMonth.Month);
+
+        // Poniedziałek = 0 ... Niedziela = 6
+        int leadingEmptyDays = ((int)firstOfMonth.DayOfWeek + 6) % 7;
+        DateTime gridStart = firstOfMonth.AddDays(-leadingEmptyDays);
+
+        // Zawsze 42 komórki (6 tygodni x 7 dni) dla równej siatki
+        var newDays = new List<CalendarDayItem>(42);
+        for (int i = 0; i < 42; i++)
+        {
+            DateTime d = gridStart.AddDays(i).Date;
+            bool inMonth = d.Month == CurrentMonth.Month && d.Year == CurrentMonth.Year;
+
+            newDays.Add(new CalendarDayItem
+            {
+                Date = d,
+                IsCurrentMonth = inMonth,
+                HasWalks = activeDates.Contains(d),
+                IsToday = d == DateTime.Today,
+                IsSelected = d == SelectedDate.Date
+            });
+        }
+
+        await MainThread.InvokeOnMainThreadAsync(() =>
+        {
+            CalendarDays.Clear();
+            foreach (var item in newDays)
+                CalendarDays.Add(item);
+        });
+
+        await LoadWalksForSelectedDateAsync();
+    }
+
+    private async Task LoadWalksForSelectedDateAsync()
+    {
+        string user = LocalDatabaseService.CurrentUsername ?? "admin";
+        var walks = await _dbService.GetWalkRecordsForDateAsync(user, SelectedDate);
+
+        string dayName = SelectedDate.ToString("dddd", PolishCulture);
+        dayName = char.ToUpper(dayName[0]) + dayName[1..];
+
+        await MainThread.InvokeOnMainThreadAsync(() =>
+        {
+            SelectedDayTitle = $"Spacery: {dayName}, {SelectedDate:dd.MM.yyyy}";
+            HasNoWalksOnSelectedDay = walks.Count == 0;
+
+            if (walks.Count == 0)
+            {
+                SelectedDaySummaryText = "Brak zarejestrowanych spacerów w tym dniu";
+            }
+            else
+            {
+                double totalKm = walks.Sum(w => w.DistanceKm);
+                int totalSec = walks.Sum(w => w.DurationSeconds);
+                SelectedDaySummaryText = $"Liczba spacerów: {walks.Count} • Razem: {totalKm:F2} km ({FormatDurationPolish(totalSec)})";
+            }
+
+            DayWalks.Clear();
+            foreach (var w in walks)
+                DayWalks.Add(w);
+        });
+    }
+
+    // --- Statystyki ---
 
     [RelayCommand]
     private async Task SelectPeriodAsync(string period)
