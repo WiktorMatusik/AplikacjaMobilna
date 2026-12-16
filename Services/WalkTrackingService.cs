@@ -221,7 +221,7 @@ public static class WalkTrackingService
                 try
                 {
                     await UpdateLocationOnceAsync();
-                    await Task.Delay(3000, token);
+                    await Task.Delay(1000, token);
                 }
                 catch (OperationCanceledException)
                 {
@@ -262,7 +262,7 @@ public static class WalkTrackingService
 
             await MainThread.InvokeOnMainThreadAsync(async () =>
             {
-                var request = new GeolocationRequest(GeolocationAccuracy.Best, TimeSpan.FromSeconds(5));
+                var request = new GeolocationRequest(GeolocationAccuracy.Best, TimeSpan.FromSeconds(8));
                 currentLocation = await Geolocation.Default.GetLocationAsync(request);
             });
 
